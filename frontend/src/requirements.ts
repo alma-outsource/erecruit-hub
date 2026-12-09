@@ -41,9 +41,7 @@ export function missingConnections(tool: string, params: Record<string, unknown>
       token()   // always: these read each record before deciding what to change
       break
     case 'dupe-check':
-      // 'sql-only' and 'export' work offline from files, so they need nothing
-      if (params.method === 'quicksearch') qs()
-      if (params.method === 'sql' && !c['sql']) out.push({ key: 'sql', label: 'SQL database', fix: 'ERECRUIT_SQL_SERVER / ERECRUIT_SQL_DB in .env' })
+      qs()
       break
     case 'validate-addresses':
       if (!c['google']) out.push({ key: 'google', label: 'Google address key', fix: 'GOOGLE_MAPS_API_KEY in .env' })

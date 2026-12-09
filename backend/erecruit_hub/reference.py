@@ -171,10 +171,6 @@ CANADA_PROVINCES = {
     "nova scotia", "ontario", "prince edward island", "quebec", "saskatchewan", "yukon",
 }
 
-# SQL batching
-SQL_CHUNK_SIZE = 250   # search values per query in the SQL duplicate engine, to keep statements small
-
-
 def state_full_name(code: str) -> str:
     """'NY' -> 'New York' (what the company loader expects)."""
     return US_STATES.get((code or "").upper(), code or "")

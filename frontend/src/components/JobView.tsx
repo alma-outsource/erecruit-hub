@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, type Job, type LogLine } from '../api'
 import { useMode } from '../mode'
 import { LiveDialog, type LiveRequest } from './LiveDialog'
-import { Alert, Badge, Card, DataTable, fmtSecs, toneOf, VERDICT_KEYS, type Tone } from './ui'
+import { Alert, Badge, Card, DataTable, fmtSecs, toneOf, verdictColumn, type Tone } from './ui'
 
 /** Live view of one job: progress, log (server-sent events), summary, results table, downloads. */
 export function JobView({ jobId }: { jobId: string }) {
@@ -202,8 +202,10 @@ const OUTCOME_TEXT: Record<Tone, string> = {
 /** One line answer ("182 NEW · 12 EXISTS · 3 REVIEW") plus a download of the rows that need attention. */
 function Outcome({ job }: { job: Job }) {
   const rows = job.rows ?? []
-  const col = job.columns.find(c => VERDICT_KEYS.includes(c))
-  if (!col || !rows.length) return null
+  const col = verdictColumn(job.columns)
+  // 'Company' is only the verdict for the company loader, whose summary tiles already count created /
+  // skipped / errors - an "OK · REUSED" line there just repeats them, so it gets no Outcome box.
+  if (!col || col === 'Company' || !rows.length) return null
   // "NOT SENT: missing owner" and "NOT SENT: missing state" are one group
   const groupOf = (r: Record<string, unknown>) => String(r[col] ?? '').split(/[:(]/)[0].trim() || '(blank)'
   const groups = new Map<string, Record<string, unknown>[]>()

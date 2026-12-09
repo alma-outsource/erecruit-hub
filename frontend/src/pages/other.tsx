@@ -62,7 +62,6 @@ export function HomePage() {
               <Health ok={!!c['quicksearch']} label="QuickSearch login" />
               {/* green if any production entity has a token (test-environment tokens are not counted) */}
               <Health ok={!!status!.tokens[`${environment}:${entity}`]?.source} label={`WebAPI token (${entity} / ${environment})`} />
-              <Health ok={!!c['sql']} label="SQL database" />
               <Health ok={!!c['google']} label="Google address key" />
               <Link to="/settings" className="ml-1 font-display text-sm font-bold">Settings →</Link>
             </div>
@@ -246,8 +245,7 @@ export function SettingsPage() {
   const creds = status?.credentials ?? {}
   // Non-WebAPI connections: [status key, display name, which .env settings / what uses it]
   const others: [string, string, string][] = [
-    ['quicksearch', 'QuickSearch login', 'ERECRUIT_USER / ERECRUIT_PASS - duplicate precheck and Quick search'],
-    ['sql', 'Read-only SQL', 'ERECRUIT_SQL_SERVER / ERECRUIT_SQL_DB - Duplicate check "SQL database" mode'],
+    ['quicksearch', 'QuickSearch login', 'ERECRUIT_USER / ERECRUIT_PASS - Duplicate check, duplicate precheck and Quick search'],
     ['google', 'Google Address Validation', 'GOOGLE_MAPS_API_KEY'],
   ]
   return (

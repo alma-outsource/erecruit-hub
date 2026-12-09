@@ -174,6 +174,5 @@ def credential_status() -> dict:
                           "client_credentials": bool(t.client_id and t.client_secret),
                           "env_token": bool(env(t.token_var))}
     out["quicksearch"] = bool(env("ERECRUIT_USER") and env("ERECRUIT_PASS"))
-    out["sql"] = bool(env("ERECRUIT_SQL_SERVER") and env("ERECRUIT_SQL_DB"))
     out["google"] = bool(env("GOOGLE_MAPS_API_KEY"))
     return out

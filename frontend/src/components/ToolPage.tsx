@@ -1,7 +1,7 @@
 // Shared frame for every file-driven tool page (pages/tools.tsx). Each tool page only supplies its
 // options as children plus the matching `params`; this file handles the file upload and preview,
 // connection warnings, the Live confirmation, starting the job and the "recent runs" list.
-import { BoltIcon, ClockIcon, EyeIcon, InformationCircleIcon, LinkSlashIcon, PlayIcon } from '@heroicons/react/24/outline'
+import { ArrowDownTrayIcon, BoltIcon, ClockIcon, EyeIcon, InformationCircleIcon, LinkSlashIcon, PlayIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Inspection, type Job, type Status } from '../api'
@@ -17,13 +17,12 @@ import { Alert, Badge, Card, DataTable, FileDrop, Field, fmtTime, ModePill, Page
  *   3. Start -> a background job; the job page shows progress and results
  * The global toggles (environment / entity / dry run) are merged into the params here.
  */
-export function ToolPage({ tool, intro, accept, params, children, exportFile, validate, template }: {
+export function ToolPage({ tool, intro, accept, params, children, validate, template }: {
   tool: string                       // backend tool name, e.g. 'load-companies'
   intro: ReactNode                   // paragraph under the page title
   accept?: string                    // file types for the picker
   params: Record<string, unknown>    // tool-specific options, sent with the job
   children?: ReactNode               // the option controls (step 2)
-  exportFile?: File | null           // optional second upload (Duplicate check's SSMS export)
   validate?: () => string | null     // returns an error message to block the run, or null
   template?: ReactNode               // "expected columns" note under the file drop
 }) {
@@ -83,7 +82,7 @@ export function ToolPage({ tool, intro, accept, params, children, exportFile, va
       // limit is 1 for "only the first record", otherwise undefined (dropped by JSON = all rows).
       const job = await api.startJob(tool, file, {
         ...params, sheet: sheet || undefined, environment, entity, dry_run: !live, confirm_live: live, limit,
-      }, exportFile)
+      })
       navigate(`/jobs/${job.id}`)  // the job runs in the background; follow it on its own page
     } catch (e) {
       setErr(String((e as Error).message ?? e))
@@ -92,7 +91,11 @@ export function ToolPage({ tool, intro, accept, params, children, exportFile, va
 
   return (
     <div className="space-y-6">
-      <PageHead title={info?.title ?? tool} pill={<ModePill mode={!writes ? 'ro' : live ? 'live' : 'dry'} />}>{intro}</PageHead>
+      <PageHead title={info?.title ?? tool} pill={<ModePill mode={!writes ? 'ro' : live ? 'live' : 'dry'} />}
+        actions={
+          <a href={api.templateUrl(tool)} download className="btn" title="Blank xlsx with the right column headers and an Instructions sheet">
+            <ArrowDownTrayIcon className="size-4" />Download xlsx template
+          </a>}>{intro}</PageHead>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title={<Step n={1}>Input file</Step>}>
           {/* a new file resets the sheet choice: the old sheet name may not exist in it */}

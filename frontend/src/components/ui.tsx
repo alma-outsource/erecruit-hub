@@ -54,12 +54,16 @@ export function Step({ n, children }: { n: number; children: ReactNode }) {
 }
 
 /** Page title (h1) with an optional pill beside it and an intro paragraph below. */
-export function PageHead({ title, pill, children }: { title: ReactNode; pill?: ReactNode; children?: ReactNode }) {
+export function PageHead({ title, pill, actions, children }: {
+  title: ReactNode; pill?: ReactNode; actions?: ReactNode; children?: ReactNode
+}) {
   return (
     <div className="mb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-bold md:text-4xl">{title}</h1>
         {pill}
+        {/* top-right buttons, e.g. "Download template" */}
+        {actions && <div className="ml-auto flex flex-wrap gap-2">{actions}</div>}
       </div>
       {children && <p className="mt-3 max-w-3xl text-[17px] text-slate-600">{children}</p>}
     </div>
@@ -223,7 +227,16 @@ export function Empty({ children }: { children: ReactNode }) {
  * one found drives the filter chips here and the Outcome line in JobView. ('Company' is the company-level
  * verdict column in loader output; 'Valid' is TRUE/FALSE from address validation.)
  */
-export const VERDICT_KEYS = ['Verdict', 'Result', 'Company', 'Valid']
+export const VERDICT_KEYS = ['Verdict', 'Result', 'Valid', 'Company']
+
+/**
+ * The verdict column of a result table, picked in VERDICT_KEYS priority order - NOT column order. The
+ * duplicate check has both "Company" (a company name) and "Verdict"; taking the first column that matched
+ * used to pick "Company", so company names became badges and the Outcome line counted names.
+ */
+export function verdictColumn(columns: string[], keys: string[] = VERDICT_KEYS): string | undefined {
+  return keys.find(k => columns.includes(k))
+}
 
 /**
  * Client-side results table: text filter, verdict filter chips, click-to-sort headers and paging.
@@ -237,7 +250,7 @@ export function DataTable({ columns, rows, verdictKeys = VERDICT_KEYS, pageSize 
   const [sort, setSort] = useState<{ col: string; dir: 1 | -1 } | null>(null)
   const [page, setPage] = useState(0)
   const [only, setOnly] = useState('')  // selected verdict chip ('' = all)
-  const verdictCol = columns.find(c => verdictKeys.includes(c))
+  const verdictCol = verdictColumn(columns, verdictKeys)
   // distinct verdict values, for the filter chips
   const verdicts = useMemo(() => verdictCol
     ? [...new Set(rows.map(r => String(r[verdictCol] ?? '')).filter(Boolean))].sort() : [], [rows, verdictCol])
@@ -297,7 +310,7 @@ export function DataTable({ columns, rows, verdictKeys = VERDICT_KEYS, pageSize 
           <tbody className="divide-y divide-slate-100">{slice.map((r, i) => (
             <tr key={i} className="odd:bg-white even:bg-slate-50/60 hover:bg-brand-50/50">{columns.map(c => (
               <td key={c} className="max-w-xs truncate px-3 py-2" title={String(r[c] ?? '')}>
-                {verdictKeys.includes(c) && r[c] !== undefined && r[c] !== '' ? <Badge value={r[c]} /> : String(r[c] ?? '')}
+                {c === verdictCol && r[c] !== undefined && r[c] !== '' ? <Badge value={r[c]} /> : String(r[c] ?? '')}
               </td>))}</tr>))}
           </tbody>
         </table>

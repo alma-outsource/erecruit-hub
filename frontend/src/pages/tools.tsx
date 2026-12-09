@@ -4,7 +4,7 @@
 // set here: ToolPage adds them from the global toggles. An IdSelect left on its placeholder sends ''.
 import { useState } from 'react'
 import { ToolPage } from '../components/ToolPage'
-import { Check, Field, FileDrop, IdSelect, Segmented } from '../components/ui'
+import { Check, Field, IdSelect, Segmented } from '../components/ui'
 import { useMode } from '../mode'
 
 // Entities the loaders' duplicate precheck searches. All three on purpose: a company that already
@@ -25,44 +25,22 @@ function PrecheckOptions({ precheck, setPrecheck, loadReview, setLoadReview }: {
   )
 }
 
-/** Duplicate check: read-only; marks rows New / Exists / Review against live API, SQL or an SSMS export. */
+/** Duplicate check: read-only; marks rows New / Exists / Review against live Erecruit data (QuickSearch). */
 export function DupeCheckPage() {
-  const [method, setMethod] = useState<'quicksearch' | 'sql' | 'sql-only' | 'export'>('quicksearch')
   const [entityRule, setEntityRule] = useState('auto')
   const [pdfList, setPdfList] = useState(false)
-  const [loadFiles, setLoadFiles] = useState(true)
-  const [exportFile, setExportFile] = useState<File | null>(null)
-  // exportFile below: only sent in "Read SSMS export" mode, even if one was picked earlier
   return (
     <ToolPage tool="dupe-check" accept=".xlsx,.xlsm,.csv,.pdf"
-      intro="Marks every company and contact in a list New, Exists or Review. Reads templates, ZoomInfo exports, callsheets, loader files and PDFs with tables. Never writes to Erecruit."
-      params={{ method, entity_rule: entityRule, pdf_company_list: pdfList, write_load_files: loadFiles }}
-      exportFile={method === 'export' ? exportFile : null}
-      validate={() => method === 'export' && !exportFile ? 'Add the SSMS export file.' : null}>
-      {/* the hint text follows the selected method */}
-      <Field label="Match against" hint={{
-        quicksearch: 'Live Erecruit data through the API. Always current; slower on big lists.',
-        sql: 'Read-only SQL snapshot (refreshed noon and midnight PT). Fastest; needs SQL settings in .env.',
-        'sql-only': 'Writes a SELECT for SSMS when this PC cannot reach the database.',
-        export: 'Finishes a "Make SQL" run from the SSMS grid saved as xlsx/csv.',
-      }[method]}>
-        <Segmented value={method} onChange={setMethod} options={[
-          { value: 'quicksearch', label: 'Live API' }, { value: 'sql', label: 'SQL database' },
-          { value: 'sql-only', label: 'Make SQL for SSMS' }, { value: 'export', label: 'Read SSMS export' }]} />
-      </Field>
-      {method === 'export' && <Field label="SSMS export"><FileDrop file={exportFile} onFile={setExportFile} label="Drop the saved SSMS result grid" /></Field>}
+      intro="Marks every company and contact in a list New, Exists or Review against live Erecruit data. Reads templates, ZoomInfo exports, callsheets, loader files and PDFs with tables. Never writes to Erecruit."
+      params={{ entity_rule: entityRule, pdf_company_list: pdfList }}>
       <Field label="Entity rule">
         <select value={entityRule} onChange={e => setEntityRule(e.target.value)}>
           <option value="auto">Auto - use the Entity / OrgName column</option>
           <option value="outsource">Treat every row as Outsource</option>
           <option value="crewforce">Treat every row as Crewforce</option>
-          <option value="any">Ignore entity (a match in either counts)</option>
         </select>
       </Field>
       <Check label="PDF is a plain list of company names" checked={pdfList} onChange={setPdfList} />
-      {/* load-ready files are only offered for the SQL-based modes */}
-      {(method === 'sql' || method === 'export') &&
-        <Check label="Write load-ready files for the New rows" checked={loadFiles} onChange={setLoadFiles} />}
     </ToolPage>
   )
 }

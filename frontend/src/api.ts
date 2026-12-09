@@ -40,7 +40,7 @@ export interface Meta {
 export interface TokenInfo { source: string | null; expires_at: number | null; expires_in: number | null }
 /**
  * Which connections are configured. The backend never returns secret values, only whether they are set:
- * WebAPI entries (keyed "environment:entity") are objects, the others (quicksearch, sql, google) are booleans.
+ * WebAPI entries (keyed "environment:entity") are objects, the others (quicksearch, google) are booleans.
  */
 export interface Status {
   credentials: Record<string, { host: string; client_credentials: boolean; env_token: boolean } | boolean>
@@ -134,11 +134,9 @@ export const api = {
   },
   // Starts a background job and returns at once. `params` travel as one JSON string in the form
   // (multipart can't nest objects); they already include dry_run / confirm_live from ToolPage.
-  // exportFile is the optional second upload used by Duplicate check's "Read SSMS export" mode.
-  startJob: (tool: string, file: File, params: Record<string, unknown>, exportFile?: File | null) => {
+  startJob: (tool: string, file: File, params: Record<string, unknown>) => {
     const fd = new FormData()
     fd.append('file', file)
-    if (exportFile) fd.append('export_file', exportFile)
     fd.append('params', JSON.stringify(params))
     return request<Job>(`/api/tools/${tool}/jobs`, { method: 'POST', body: fd })
   },
@@ -152,4 +150,5 @@ export const api = {
     request<Job>(`/api/jobs/${id}/rerun`, json(body)),
   // A URL, not a fetch: used as an <a download> href for job output files.
   fileUrl: (id: string, name: string) => `/api/jobs/${id}/files/${encodeURIComponent(name)}`,
+  templateUrl: (tool: string) => `/api/tools/${encodeURIComponent(tool)}/template`,
 }

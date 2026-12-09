@@ -35,7 +35,7 @@ erecruit-hub/
       quicksearch.py          v1 QuickSearch: shared logins, 10-min result cache, rate limit
     services/                 one module per tool, all with run(ctx, params) -> summary
       precheck.py             QuickSearch duplicate rules (shared by loaders + dupe check)
-      dupecheck/              SQL duplicate engine (ported intact)
+      dupecheck/              duplicate check input reader and row grouping
       company_loader.py  contact_loader.py  position_loader.py
       owner_update.py  contact_fields.py  dupe_check.py  address_validation.py
     jobs.py                   background jobs: log, progress, result table, files, cancel, history
@@ -98,8 +98,6 @@ requests for the Permit 11.2026 file are identical; the contact loader differs o
 
 ## Known gaps / next steps
 
-- The SQL duplicate engine (`services/dupecheck/`) keeps its own normalizer and a short hard-coded
-  owner list for load files; it should move onto `lookups.owners()` and `precheck` normalizers.
 - `PUT /Contact` ignores StatusID (Erecruit bug); the tool reports it, Workflow 2.0 covers new contacts.
 - Single-user local app: no login. If it is ever hosted for the team, add auth (e.g. Entra ID) first.
 - The planned MCP server (`find_company`, `find_contact`, `dupe_check_sheet`) can call `services/` directly.

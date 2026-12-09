@@ -56,12 +56,12 @@ The app has two halves that talk to each other, plus the outside systems it conn
  │  (Python server)     │  talks to Erecruit, saves results.
  └──────────┬───────────┘
             │
-   ┌────────┼──────────────┬──────────────────┐
-   ▼        ▼              ▼                  ▼
- Erecruit  Erecruit       Erecruit           Google Address
- WebAPI    QuickSearch    SQL copy           Validation
- (create / (find          (fast read-only    (check addresses)
-  update)   duplicates)    duplicate check)
+   ┌────────┼──────────────┐
+   ▼        ▼              ▼
+ Erecruit  Erecruit       Google Address
+ WebAPI    QuickSearch    Validation
+ (create / (find          (check addresses)
+  update)   duplicates)
 ```
 
 A restaurant is a fair comparison: the **frontend** is the dining room and the menu, the **backend** is

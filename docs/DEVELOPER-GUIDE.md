@@ -57,7 +57,7 @@ erecruit-hub/
       precheck.py               duplicate rules on QuickSearch (used by loaders and the dupe check)
       company_loader.py contact_loader.py position_loader.py
       owner_update.py contact_fields.py dupe_check.py address_validation.py
-      dupecheck/                SQL duplicate engine (ported from the legacy app)
+      dupecheck/                duplicate check input reader and row grouping
     jobs.py                     Job, JobContext, JobManager (background execution + history)
     tools.py                    tool registry (name, title, writes?, run function)
     main.py                     FastAPI app: request guard, /api/*, SPA
@@ -227,7 +227,6 @@ create and change records in production Erecruit, and its job folders contain bu
 | WebAPI bearer tokens | Process memory (`TokenStore`) | Erecruit, `Authorization` header | Disk, logs, API responses (`/status` shows source and expiry only) |
 | Pasted token (Settings page) | Process memory only | Browser → server once (POST body) | Disk; lost on restart by design |
 | QuickSearch user/password | `.env` | Erecruit `Authenticate`, **in the query string** (that API's design) | Error messages: login network errors are re-raised without the URL (`from None`) |
-| SQL user/password | `.env` | SQL Server via ODBC | Logs |
 | Google Maps key | `.env` | Google, `X-Goog-Api-Key` **header** (not `?key=`) | URLs, error messages, result files |
 
 Rules for contributors:
@@ -285,8 +284,6 @@ All settings live in `erecruit-hub/.env` (template: `.env.example`). Restart the
 | `ERECRUIT_HOST` / `_CF` | `https://erecruit.outsource.net` / `https://erecruit.crewforce.com` | Production hosts |
 | `ERECRUIT_TEST_HOST` / `_CF` | `https://erecruitupgrade.outsource.net` / empty (no Crewforce test) | Test hosts |
 | `ERECRUIT_USER`, `ERECRUIT_PASS` | | QuickSearch login |
-| `ERECRUIT_SQL_SERVER`, `_DB`, `_TRUSTED`, `_USER`, `_PASSWORD`, `_DRIVER`, `_ENCRYPT`, `_TRUST_CERT` | `TRUSTED=1`, `ENCRYPT=yes` | SQL duplicate check |
-| `ERECRUIT_SQL_TIMEOUT`, `ERECRUIT_SQL_QUERY_TIMEOUT` | 15, 600 s | SQL connect / query timeouts |
 | `GOOGLE_MAPS_API_KEY` | | Address validation |
 | `HUB_ROW_WORKERS`, `HUB_JOB_WORKERS` | 4, 2 | Parallelism |
 | `HUB_WEBAPI_RATE`, `HUB_QS_RATE` | 12, 12 per second | Rate limits |
@@ -344,7 +341,6 @@ after: request payloads are the contract with Erecruit.
 
 ## 13. Known gaps
 
-- The SQL duplicate engine (`services/dupecheck/`) has its own normaliser and a short owner list.
 - `PUT /Contact` ignores `StatusID` (Erecruit bug); the tool reports it.
 - Rate limiting is per process (CLI + server together can exceed it).
 - The QuickSearch result cache doesn't evict; uploads' temp folders aren't always cleaned.

@@ -10,6 +10,7 @@ read-only tools are always forced to dry run, and credentials are never returned
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
 import tempfile
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -27,6 +28,7 @@ from .clients.quicksearch import QuickSearchError, quicksearch
 from .jobs import manager
 from .settings import ENTITIES, ENVIRONMENTS, FRONTEND_DIST, credential_status, env, settings, target
 from .tables import list_sheets, read_table
+from .templates import TEMPLATES, template_name, write_template
 from .tools import TOOLS
 
 app = FastAPI(title="Erecruit Hub", version="1.0.0")
@@ -212,6 +214,9 @@ def suggest_tool(headers: list[str]) -> str | None:
     if {"addressline1", "zipcode"} <= keys and "recordid" in keys:
         return "validate-addresses"
     if "contactid" in keys:
+        # An Entity column (and no owner columns) is the contact-fields layout; otherwise owners.
+        if "entity" in keys and not {"newowner", "currentowner"} & keys:
+            return "update-contact-fields"
         return "update-owners"
     return "dupe-check"
 
@@ -238,14 +243,24 @@ async def _save_upload(file: UploadFile) -> Path:
     return dest
 
 
+@app.get("/api/tools/{tool}/template")
+def tool_template(tool: str):
+    """Blank xlsx input template for a tool: header row + an Instructions sheet (see templates.py)."""
+    if tool not in TEMPLATES:
+        raise HTTPException(404, f"No template for {tool}")
+    # Built in memory on every request (it is tiny), so it always matches the current column list.
+    buf = io.BytesIO()
+    write_template(tool, buf)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{template_name(tool)}"'})
+
+
 # ------------------------------------------------------------------ jobs
 @app.post("/api/tools/{tool}/jobs")
-async def create_job(tool: str, params: str = Form("{}"), file: UploadFile | None = File(None),
-                     export_file: UploadFile | None = File(None)):
+async def create_job(tool: str, params: str = Form("{}"), file: UploadFile | None = File(None)):
     """Start a tool run on an uploaded file. Returns the new job immediately; progress comes via /events.
 
     ``params`` is a JSON string of tool options (multipart forms can't carry nested JSON directly).
-    ``export_file`` is an optional second file (an Erecruit export used by the duplicate check).
     """
     spec = TOOLS.get(tool)
     if not spec:
@@ -264,9 +279,6 @@ async def create_job(tool: str, params: str = Form("{}"), file: UploadFile | Non
     if not spec.writes:
         p["dry_run"] = True
     input_file = await _save_upload(file)
-    if export_file:
-        exp = await _save_upload(export_file)
-        p["_export"] = str(exp)
     job = manager().submit(tool, _title(spec, p, file.filename), p, spec.run, input_file)
     return job.to_dict()
 

@@ -26,7 +26,7 @@ class Tool:
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("dupe-check", "Duplicate check",
-         "Report New / Exists / Review for any list of companies and contacts, and write load-ready files.",
+         "Report New / Exists / Review for any list of companies and contacts, checked against live Erecruit data.",
          False, dupe_check.run, "Erecruit Duplicate Check, Quick Search qs_dupecheck.py, erecruit_company_lookup.py"),
     Tool("load-companies", "Load new companies",
          "Create companies (phone, website, address, owner, tag) and their contacts.",
