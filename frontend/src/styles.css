@@ -1,0 +1,89 @@
+/*
+ * Global stylesheet: Tailwind v4 plus the app's theme.
+ * - @theme defines design tokens; Tailwind turns each into utilities (e.g. --color-brand-600 ->
+ *   bg-brand-600 / text-brand-600, --font-display -> font-display).
+ * - @layer base styles plain HTML elements (headings, inputs...) so components don't repeat classes.
+ * - @layer components holds the few shared class names (.btn, .option-group...) used across pages.
+ */
+@import "tailwindcss";
+
+/* Brand: Outsource blue #1A5598 -> green #50853D. Headings Helvetica bold, body Calibri. */
+/* Scales are named brand (blue), leaf (green) and navy; 600 is the exact brand colour in each. */
+@theme {
+  --font-display: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans: Calibri, Carlito, "Segoe UI", system-ui, sans-serif;  /* Carlito = metric-compatible Calibri on Linux */
+
+  /* Brand blue scale; 600 = #1A5598 */
+
+  --color-brand-50: #eef4fb;
+  --color-brand-100: #d6e4f5;
+  --color-brand-200: #adc8ea;
+  --color-brand-300: #7ba6da;
+  --color-brand-400: #4a82c6;
+  --color-brand-500: #2a68b0;
+  --color-brand-600: #1a5598;
+  --color-brand-700: #15467e;
+  --color-brand-800: #113865;
+  --color-brand-900: #0d2a4c;
+  --color-brand-950: #081a30;
+
+  /* the original sidebar navy */
+  --color-navy-700: #274766;
+  --color-navy-800: #1c3550;
+  --color-navy-900: #13263a;
+
+  /* Brand green ("leaf") scale; 600 = #50853D. Used for success / "good" states. */
+  --color-leaf-50: #f1f7ee;
+  --color-leaf-100: #dcebd5;
+  --color-leaf-200: #bcd9ae;
+  --color-leaf-300: #94c07f;
+  --color-leaf-400: #6fa55a;
+  --color-leaf-500: #5c9447;
+  --color-leaf-600: #50853d;
+  --color-leaf-700: #416c32;
+  --color-leaf-800: #355728;
+  --color-leaf-900: #28421f;
+  --color-leaf-950: #17270f;
+}
+
+@layer base {
+  html { @apply bg-slate-50 text-slate-800 antialiased; font-size: 16px; }
+  body { @apply font-sans text-[15px] leading-relaxed; }
+  h1, h2, h3, h4, legend, th, button { @apply font-display; }
+  h1, h2, h3, h4 { @apply font-bold tracking-tight text-navy-900; }
+  a { @apply text-brand-600 hover:text-brand-700; }
+  code { @apply rounded-md bg-brand-50 px-1.5 py-0.5 font-mono text-[0.85em] text-brand-700; }
+
+  /* One look for every text input / select / textarea (checkboxes and file inputs keep their own). */
+  input:not([type="checkbox"]):not([type="file"]), select, textarea {
+    @apply w-full rounded-xl border-0 bg-white px-3 py-2 text-slate-800 shadow-sm ring-1 ring-slate-200
+      outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500;
+  }
+  input[type="checkbox"] { @apply size-4 rounded accent-brand-600; }
+  button:disabled { @apply cursor-not-allowed opacity-50; }
+}
+
+@layer components {
+
+  /* Buttons: .btn = neutral, .btn-primary = main action (dry runs, checks), .btn-danger = anything LIVE. */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold
+      text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-50 hover:ring-slate-300;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600
+      px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600
+      px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-rose-700;
+  }
+  .link { @apply cursor-pointer font-display font-bold text-brand-600 underline-offset-2 hover:underline; }
+
+  /* used by the tool option forms */
+  .option-group { @apply space-y-2 rounded-2xl border border-brand-100 bg-brand-50/50 p-4; }
+  .option-group > legend { @apply px-2 text-xs font-bold uppercase tracking-wider text-brand-700; }
+  .form-row { @apply grid gap-4 sm:grid-cols-2; }
+  .muted { @apply text-slate-500; }
+  .small { @apply text-sm; }
+}

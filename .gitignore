@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Erecruit Hub (local) ---
+# Secrets: never commit real env files (template .env.example is allowed)
+.env
+.env.*
+!.env.example
+
+# Runtime/job outputs and caches
+var/
+.venv/
+__pycache__/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+
+# Claude / AI assistant files
+.claude/
+CLAUDE.md
+CLAUDE.local.md
