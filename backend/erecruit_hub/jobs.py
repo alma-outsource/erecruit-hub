@@ -68,7 +68,8 @@ class Job:
     rows: list[dict] = field(default_factory=list)
     artifacts: list[str] = field(default_factory=list)
     input_name: str = ""
-    run_by: str = ""                # who started it: signed-in email on Cloudflare, Windows user locally
+    run_by: str = ""                # who started it: signed-in name on Cloudflare, Windows user locally
+    run_by_email: str = ""          # their sign-in email (Cloudflare only)
     cancelled_by: str = ""
     logs: list[LogLine] = field(default_factory=list)
     _seq: int = 0
@@ -204,14 +205,15 @@ class JobManager:
         self._load_history()
 
     def submit(self, tool: str, title: str, params: dict, runner: Runner,
-               input_file: Path | None = None, run_by: str = "") -> Job:
+               input_file: Path | None = None, run_by: str = "", run_by_email: str = "") -> Job:
         """Queue a job and return it immediately (web path).
 
         ``input_file`` is moved into the job folder as ``input_<name>`` so the job keeps its own copy
         (this is what makes "rerun live" possible later); the tool finds it in ``params["_input"]``.
         """
         job = Job(id=time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6], tool=tool,
-                  title=title, params=params, run_by=run_by)
+                  title=title, params=params, run_by=run_by,
+                  run_by_email=run_by_email)
         job.dir.mkdir(parents=True, exist_ok=True)
         if input_file:
             dest = job.dir / ("input_" + input_file.name)
@@ -327,7 +329,8 @@ class JobManager:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 job = Job(id=d["id"], tool=d["tool"], title=d["title"], params=d.get("params", {}))
                 for k in ("status", "created", "started", "finished", "done", "total", "stage", "summary",
-                          "error", "columns", "rows", "artifacts", "input_name", "run_by", "cancelled_by"):
+                          "error", "columns", "rows", "artifacts", "input_name", "run_by", "run_by_email",
+                          "cancelled_by"):
                     if k in d:
                         setattr(job, k, d[k])
                 job.logs = [LogLine(**line) for line in d.get("logs", [])]

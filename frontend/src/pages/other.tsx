@@ -138,7 +138,7 @@ function JobList({ jobs }: { jobs: Job[] }) {
           <tr key={j.id} className="cursor-pointer transition hover:bg-brand-50/60" onClick={() => navigate(`/jobs/${j.id}`)}>
             <td className="px-4 py-3 font-display font-bold text-slate-800">{j.title}</td>
             <td className="px-4 py-3"><Badge value={j.status} /></td>
-            <td className="px-4 py-3 text-slate-600" title={j.cancelled_by ? `Cancelled by ${j.cancelled_by}` : undefined}>{j.run_by || 'unknown'}</td>
+            <td className="px-4 py-3 text-slate-600" title={[j.run_by_email, j.cancelled_by && `Cancelled by ${j.cancelled_by}`].filter(Boolean).join(' - ') || undefined}>{j.run_by || 'unknown'}</td>
             <td className="px-4 py-3 capitalize text-slate-600">{String(j.params.entity ?? '')} / {String(j.params.environment ?? '')}
               {j.params.dry_run === false && <span className="ml-2 rounded bg-rose-100 px-1.5 font-display text-[11px] font-bold text-rose-700">LIVE</span>}</td>
             <td className="px-4 py-3 font-display font-bold text-slate-700">{j.row_count}</td>

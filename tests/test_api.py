@@ -74,15 +74,15 @@ def _start(c, headers=None):
 def test_hosted_app_records_the_signed_in_user_on_jobs_and_reruns(monkeypatch):
     monkeypatch.setenv("HUB_TRUST_USER_HEADER", "1")
     c = _client()
-    j = _wait(c, _start(c, {"X-Hub-User": "Pat@Example.com"})["id"])
-    assert j["run_by"] == "pat@example.com"
+    j = _wait(c, _start(c, {"X-Hub-User": "Pat@Example.com", "X-Hub-User-Name": "Pat%20Jos%C3%A9"})["id"])
+    assert (j["run_by"], j["run_by_email"]) == ("Pat José", "pat@example.com")
     r = c.post(f"/api/jobs/{j['id']}/rerun", json={"dry_run": True}, headers={"X-Hub-User": "sam@example.com"}).json()
     assert r["run_by"] == "sam@example.com"
     # history survives a restart with the name
     from erecruit_hub import jobs
     jobs._manager = None
-    assert c.get(f"/api/jobs/{j['id']}").json()["run_by"] == "pat@example.com"
-    assert [x["id"] for x in c.get("/api/jobs?run_by=pat@example.com").json()] == [j["id"]]
+    assert c.get(f"/api/jobs/{j['id']}").json()["run_by"] == "Pat José"
+    assert [x["id"] for x in c.get("/api/jobs?run_by=Pat José").json()] == [j["id"]]
 
 
 def test_local_app_ignores_the_user_header(monkeypatch):
@@ -104,4 +104,9 @@ def test_job_log_download_lists_every_job(monkeypatch):
     ws = load_workbook(io.BytesIO(r.content)).active
     head = [c.value for c in ws[1]]
     row = dict(zip(head, [c.value for c in ws[2]]))
-    assert row["Run by"] == "pat@example.com" and row["Job ID"] == j["id"] and row["Mode"] == "Dry run"
+    assert row["Run by"] == "pat@example.com" and row["Email"] == "pat@example.com" and row["Job ID"] == j["id"] and row["Mode"] == "Dry run"
+
+
+def test_image_trusts_the_worker_headers():
+    from conftest import ROOT
+    assert "HUB_TRUST_USER_HEADER=1" in (ROOT / "Dockerfile").read_text(encoding="utf-8")

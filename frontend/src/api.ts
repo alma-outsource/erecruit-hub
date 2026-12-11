@@ -71,7 +71,8 @@ export interface Job {
   row_count: number
   artifacts: string[]   // output file names, downloadable via api.fileUrl
   input_name: string
-  run_by: string        // signed-in email on the hosted app, Windows user locally, '' for old jobs
+  run_by: string        // signed-in name on the hosted app, Windows user locally, '' for old jobs
+  run_by_email: string  // their sign-in email (hosted app only)
   cancelled_by: string
 }
 

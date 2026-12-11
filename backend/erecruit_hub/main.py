@@ -17,6 +17,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -258,19 +259,22 @@ def tool_template(tool: str):
 
 # ------------------------------------------------------------------ jobs
 # Who is using the app, recorded on every job as "Run by". On Cloudflare the Worker puts the verified
-# sign-in email in X-Hub-User (after deleting any copy the browser sent) and HUB_TRUST_USER_HEADER=1
-# says to believe it. Run locally there is no sign-in, so the header is ignored and the Windows user
-# running the server is recorded instead.
-USER_HEADER = "x-hub-user"
+# sign-in email in X-Hub-User and the person's name (URI-encoded) in X-Hub-User-Name, after deleting any
+# copies the browser sent; HUB_TRUST_USER_HEADER=1 (set in the Dockerfile) says to believe them. Run
+# locally there is no sign-in, so the headers are ignored and the Windows user is recorded instead.
+USER_HEADER, NAME_HEADER = "x-hub-user", "x-hub-user-name"
 
 
-def _who(request: Request) -> str:
+def _who(request: Request) -> tuple[str, str]:
+    """(name to show, email) of the person making the request."""
     if env("HUB_TRUST_USER_HEADER") == "1":
-        return request.headers.get(USER_HEADER, "").strip().lower() or "unknown"
+        email = request.headers.get(USER_HEADER, "").strip().lower()
+        name = unquote(request.headers.get(NAME_HEADER, "")).strip()
+        return name or email or "unknown", email
     try:
-        return getpass.getuser()
+        return getpass.getuser(), ""
     except Exception:  # noqa: BLE001 - no user name available (e.g. some containers)
-        return "local"
+        return "local", ""
 
 
 @app.post("/api/tools/{tool}/jobs")
@@ -297,7 +301,7 @@ async def create_job(request: Request, tool: str, params: str = Form("{}"),
     if not spec.writes:
         p["dry_run"] = True
     input_file = await _save_upload(file)
-    job = manager().submit(tool, _title(spec, p, file.filename), p, spec.run, input_file, run_by=_who(request))
+    job = manager().submit(tool, _title(spec, p, file.filename), p, spec.run, input_file, *_who(request))
     return job.to_dict()
 
 
@@ -318,7 +322,7 @@ def rerun(request: Request, job_id: str, body: dict):
         raise HTTPException(410, "The original input file is no longer available.")
     tmp = Path(tempfile.mkdtemp(prefix="hub_", dir=settings().work_dir)) / old.input_name
     tmp.write_bytes(src.read_bytes())
-    job = manager().submit(old.tool, _title(spec, p, old.input_name), p, spec.run, tmp, run_by=_who(request))
+    job = manager().submit(old.tool, _title(spec, p, old.input_name), p, spec.run, tmp, *_who(request))
     return job.to_dict()
 
 
@@ -335,7 +339,7 @@ def list_jobs(limit: int = 100, tool: str = "", run_by: str = ""):
     return [j.to_dict() for j in jobs[:limit]]
 
 
-LOG_COLUMNS = ["Created", "Run by", "Tool", "Environment", "Entity", "Mode", "Input file", "Status",
+LOG_COLUMNS = ["Created", "Run by", "Email", "Tool", "Environment", "Entity", "Mode", "Input file", "Status",
                "Results", "Error", "Cancelled by", "Started", "Finished", "Job ID"]
 
 
@@ -349,7 +353,7 @@ def _log_row(j) -> dict:
     p = j.params or {}
     mode = "Read only" if spec and not spec.writes else ("Dry run" if p.get("dry_run", True) else "LIVE")
     results = (j.summary or {}).get("results")
-    return {"Created": _when(j.created), "Run by": j.run_by or "unknown", "Tool": spec.title if spec else j.tool,
+    return {"Created": _when(j.created), "Run by": j.run_by or "unknown", "Email": j.run_by_email, "Tool": spec.title if spec else j.tool,
             "Environment": p.get("environment", ""), "Entity": p.get("entity", ""), "Mode": mode,
             "Input file": j.input_name, "Status": j.status, "Error": j.error, "Cancelled by": j.cancelled_by,
             "Results": ", ".join(f"{k} {v}" for k, v in results.items()) if isinstance(results, dict) else "",
@@ -385,7 +389,7 @@ def get_job(job_id: str, rows: bool = True, log_after: int = 0):
 def cancel_job(request: Request, job_id: str):
     """Request cancellation; the job stops at its next check and keeps the rows already done."""
     _job(job_id)
-    return manager().cancel(job_id, by=_who(request)).to_dict()
+    return manager().cancel(job_id, by=_who(request)[0]).to_dict()
 
 
 @app.get("/api/jobs/{job_id}/events")

@@ -11,9 +11,13 @@ RUN npm run build
 
 # ---- 2. Python runtime ------------------------------------------------------------
 FROM python:3.12-slim
+# HUB_TRUST_USER_HEADER: this image only ever runs behind the Worker, which sets X-Hub-User /
+# X-Hub-User-Name from the verified sign-in, so the app records them as "Run by". Baked in here (not only
+# in wrangler.jsonc) because Cloudflare can restart the container with the environment it first started with.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HUB_WORK_DIR=/app/var
+    HUB_WORK_DIR=/app/var \
+    HUB_TRUST_USER_HEADER=1
 WORKDIR /app
 COPY requirements.txt requirements-cloudflare.txt ./
 RUN pip install --no-cache-dir -r requirements-cloudflare.txt

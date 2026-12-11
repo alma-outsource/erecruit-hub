@@ -154,12 +154,14 @@ cd cloudflare; npx wrangler tail
 
 **Who can sign in:** edit the Access policy (step 5). No redeploy is needed.
 
-**Who ran what:** every job records the signed-in person's email ("Run by", and "Cancelled by" if
-someone pressed Cancel). Job history shows it and can filter by person; **Download log** there gives
-one spreadsheet of every job. The Worker takes the email from the verified Access sign-in and sends it
-as `X-Hub-User`, replacing any copy the browser sent. The app only believes that header because
-`HUB_TRUST_USER_HEADER` is `1` in `wrangler.jsonc`; run locally, it records the Windows user instead.
-Times in the log are in UTC on Cloudflare.
+**Who ran what:** every job records the signed-in person's name ("Run by", with their email beside it,
+and "Cancelled by" if someone pressed Cancel). Job history shows it and can filter by person; **Download
+log** there gives one spreadsheet of every job. The Worker takes the email from the verified Access
+sign-in, looks up the person's name from Access (`/cdn-cgi/access/get-identity`, once per person), and
+sends both to the app as `X-Hub-User` / `X-Hub-User-Name`, replacing any copies the browser sent. If the
+name lookup fails, the email is shown instead. The app only believes those headers because the
+Dockerfile sets `HUB_TRUST_USER_HEADER=1`; run locally, it records the Windows user instead. Times in the
+log are in UTC on Cloudflare.
 
 ## How sleeping works
 
