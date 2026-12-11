@@ -1,0 +1,47 @@
+// Erecruit Hub on Cloudflare. Setup steps: docs/DEPLOY-CLOUDFLARE.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "erecruit-hub",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Testing setup: the free https://erecruit-hub.<account subdomain>.workers.dev address,
+  // with Cloudflare Access turned on for it (deploy guide, step 7). Preview URLs stay off
+  // so there is no second address. Later, for a custom domain: set workers_dev to false and add
+  //   "routes": [{ "pattern": "hub.example.com", "custom_domain": true }]
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://outsourceapps.cloudflareaccess.com",
+    // AUD tag of the erecruit-hub Access application (Zero Trust > Access > Applications).
+    // If it is empty or wrong, the Worker refuses every request.
+    "ACCESS_AUD": "130d379766dcddfa9098c5a258fd445f5cfa154b9d70af91014e40eee6903095",
+    // The workers.dev hostname, without https://
+    "HUB_ALLOWED_HOSTS": "erecruit-hub.outsourceapps.workers.dev",
+    // R2's S3 address for this account (IT at Outsource).
+    "HUB_R2_ENDPOINT": "https://5f4026f2df85088dc0a3a01baa88c08a.r2.cloudflarestorage.com",
+    "HUB_R2_BUCKET": "erecruit-hub-jobs"
+  },
+
+  "containers": [
+    {
+      "class_name": "HubContainer",
+      "image": "../Dockerfile",
+      "image_build_context": "..",
+      // basic = 1/4 vCPU, 1 GiB memory, 4 GB disk. Use "standard-1" if big files run out of memory.
+      "instance_type": "basic",
+      "max_instances": 1
+      // Wrangler warns that this (default) scheduling mode is deprecated. The newer
+      // "durable_object" mode needs image/instance passed at start-up, which
+      // @cloudflare/containers 0.3.7 does not support yet. Switch once it does.
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "HubContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HubContainer"] }],
+
+  "observability": { "enabled": true }
+}

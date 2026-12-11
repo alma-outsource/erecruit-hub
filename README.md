@@ -32,6 +32,9 @@ Double-click **Erecruit Hub.bat**, or:
 
 Then open http://127.0.0.1:8765. The server listens on this PC only.
 
+To host it for the team on Cloudflare (behind a Cloudflare Access sign-in), see
+[docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md).
+
 ## The toggles (top bar, every page)
 
 - **Environment**: Production or Test (erecruitupgrade).

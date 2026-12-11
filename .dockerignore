@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+var/
+.git/
+**/__pycache__/
+**/node_modules/
+frontend/dist/
+cloudflare/
+tests/
+test-data/
+*.bat

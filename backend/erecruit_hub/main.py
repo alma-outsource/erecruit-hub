@@ -78,8 +78,8 @@ ALLOWED_EXT = {".xlsx", ".xlsm", ".csv", ".pdf", ".txt"}
 # ------------------------------------------------------------------ meta
 @app.get("/api/health")
 def health():
-    """Liveness check used by the UI/launcher."""
-    return {"ok": True, "time": time.time()}
+    """Liveness check used by the UI/launcher. ``active_jobs`` keeps the Cloudflare container awake."""
+    return {"ok": True, "time": time.time(), "active_jobs": manager().active()}
 
 
 @app.get("/api/meta")

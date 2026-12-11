@@ -3,21 +3,27 @@
 Per record: GET current owners -> safety check (current owner must be the expected one unless
 'any owner') -> PATCH -> GET again and verify. Dry run reads current owners only.
 
-For the business user: typically "move these contacts from recruiter X (who left) to recruiter Y". Input
-is a sheet with a Contact ID (or Company ID) column; optional name columns are echoed into the report. The
-new owner is either one name for every row, or a column naming the new owner per row. Likewise the
-expected current owner ("only change if currently owned by X") is one name, a column, or 'any owner'.
+For the business user: typically "move these contacts from recruiter X (who left) to recruiter Y". The
+only choice on the page is whether the file holds contacts or companies; everything else is in the sheet,
+one row per record:
+  Contact ID / Company ID  the record (required)
+  New Owner                who should own it (required)
+  Current Owner            safety check: only change it if this person owns it today (required; write
+                           "Any" to change it whoever owns it; a blank cell skips the row)
+  Keep Old Owner           Yes = the old owner stays on as an additional owner (optional, default No)
+  Also Move Company        Yes = also give the contact's company to the new owner (contacts only,
+                           optional, default No)
+Optional name columns are echoed into the report.
 
 The safety check is why this tool is safe to run on a stale list: if someone already reassigned the
 record to a third person since the list was pulled, it is SKIPPED instead of being taken from them.
 
-Options: demote (new owner replaces the current primary), also_company (for contacts, also give the
-contact's company to the new owner, once per company, only when the contact itself moved and the company
-passes the same current-owner check; skip_companies lists company IDs on hold), only
-(comma list of IDs), start (1-based position in the de-duplicated list), limit.
+Also Move Company moves each company once, only when the contact itself moved and the company passes the
+same current-owner check. Params besides record_type: skip_companies (company IDs on hold), only (comma
+list of IDs), start (1-based position in the de-duplicated list), limit.
 
 Result per record: ALREADY, SKIPPED, WOULD CHANGE (dry run), UPDATED, CHECK (PATCH OK but read-back
-differs), NO OWNER, ERROR. Output: the result table and owner_update_DRYRUN/LIVE.xlsx.
+differs), NO OWNER, NO CURRENT OWNER, ERROR. Output: the result table and owner_update_DRYRUN/LIVE.xlsx.
 """
 from __future__ import annotations
 
@@ -32,8 +38,20 @@ ID_ALIASES = {"Contact": ("Contact ID", "ContactID", "contact_id", "CONTACT_ID",
               "Company": ("Company ID", "CompanyID", "company_id", "COMPANY_ID", "ID")}
 COLUMNS = ["Row", "Record ID", "Name", "Company Name", "Owner Before", "Owner After", "Result", "Detail",
            "Company ID", "Company Owner Before", "Company Owner After", "Company Result"]
+TO_ALIASES = ("New Owner", "NewOwner", "To Owner")
+FROM_ALIASES = ("Current Owner", "CurrentOwner", "From Owner", "Old Owner")
+KEEP_ALIASES = ("Keep Old Owner", "Keep Old Owner As Additional", "Demote")
+ALSO_CO_ALIASES = ("Also Move Company", "Move Company")
 # Contact results after which the contact's company may follow it to the new owner.
 COMPANY_FOLLOWS = {"UPDATED", "ALREADY", "WOULD CHANGE"}
+
+
+def _is_any(v) -> bool:
+    return text(v).lower() in ("any", "anyone", "any owner")
+
+
+def _yes(v) -> bool:
+    return text(v).lower() in ("yes", "y", "true", "1", "x")
 
 
 def run(ctx, params: dict) -> dict:
@@ -43,33 +61,24 @@ def run(ctx, params: dict) -> dict:
     if rtype not in ID_ALIASES:
         raise ValueError("record_type must be Contact or Company")
     owners = lookups.owners()
-    to_id = owners.resolve(params.get("to_owner")) if params.get("to_owner") else None
-    to_col = params.get("to_column") or None
-    any_owner = bool(params.get("any_owner"))
-    from_id = owners.resolve(params.get("from_owner")) if params.get("from_owner") and not any_owner else None
-    from_col = None if any_owner else (params.get("from_column") or None)
-    if params.get("to_owner") and to_id is None:
-        raise ValueError(f"New owner {params['to_owner']!r} is not in the owner table.")
-    if params.get("from_owner") and not any_owner and from_id is None:
-        raise ValueError(f"Current owner {params['from_owner']!r} is not in the owner table.")
-    if not (to_id or to_col):
-        raise ValueError("Choose the new owner (or a column holding the new owner per row).")
-    # The user must state who is expected to own the records today; 'any owner' is an explicit opt-out,
-    # never the default.
-    if not (from_id or from_col or any_owner):
-        raise ValueError("Safety check: choose the current owner, a current-owner column, or 'any owner'.")
-
     table = read_table(input_path(params), params.get("sheet") or None)
     id_col = table.column(*ID_ALIASES[rtype])
     if not id_col:
         raise ValueError(f"No '{rtype} ID' column. Headers: {table.headers}")
-    for col in (to_col, from_col):
-        if col and col not in table.headers:
-            raise ValueError(f"Column {col!r} not found. Headers: {table.headers}")
-        if col:     # one misspelt owner name stops the whole job, before any change
-            bad = sorted({text(r.get(col)) for r in table.rows if text(r.get(col)) and owners.resolve(r.get(col)) is None})
-            if bad:
-                raise ValueError(f"Owner name(s) in {col!r} not in the owner table: {bad}")
+    to_col = table.column(*TO_ALIASES)
+    from_col = table.column(*FROM_ALIASES)
+    keep_col = table.column(*KEEP_ALIASES)
+    co_col = table.column(*ALSO_CO_ALIASES) if rtype == "Contact" else None
+    if not to_col:
+        raise ValueError(f"No 'New Owner' column. Headers: {table.headers}")
+    # The user must state who is expected to own each record today; "Any" is an explicit opt-out per row.
+    if not from_col:
+        raise ValueError(f"No 'Current Owner' column (safety check; write Any to skip it). Headers: {table.headers}")
+    for col in (to_col, from_col):  # one misspelt owner name stops the whole job, before any change
+        bad = sorted({text(r.get(col)) for r in table.rows
+                      if text(r.get(col)) and not _is_any(r.get(col)) and owners.resolve(r.get(col)) is None})
+        if bad:
+            raise ValueError(f"Owner name(s) in {col!r} not in the owner table: {bad}")
 
     # Each record ID is handled once (first row wins). `only`, `start` and `limit` narrow the list, e.g. to
     # resume a run part-way or to try the first record live before doing the rest.
@@ -89,8 +98,6 @@ def run(ctx, params: dict) -> dict:
     client = client_for(params, ctx)
     if not client.can_read:     # the dry run is a real preview: it reads every current owner
         raise ValueError("A WebAPI token is needed even for a dry run (current owners are read).")
-    demote = bool(params.get("demote"))
-    also_company = bool(params.get("also_company")) and rtype == "Contact"
     skip_cos = {as_int(x) for x in str(params.get("skip_companies") or "").split(",") if x.strip()}
     # Several contacts often share a company: the first worker to reach a company claims it (under the lock)
     # so it is changed once, not raced by parallel rows.
@@ -98,7 +105,7 @@ def run(ctx, params: dict) -> dict:
     co_lock = threading.Lock()
     name = owners.name
 
-    def change(rid: int, rt: str, check_from, new_id: int) -> tuple[str, str, str, str]:
+    def change(rid: int, rt: str, check_from, new_id: int, demote: bool) -> tuple[str, str, str, str]:
         """Change one record's primary owner. Returns (owner before, owner after, result, detail).
 
         check_from is the "only change if currently owned by X" guard: if X is not among the current
@@ -123,23 +130,26 @@ def run(ctx, params: dict) -> dict:
         return before_s, after_s, "CHECK", "PATCH returned OK but the read-back owner differs"
 
     def work(item) -> dict:
-        """One sheet record: change its owner, then (if also_company) its company's. Never raises."""
+        """One sheet record: change its owner, then (if Also Move Company) its company's. Never raises."""
         n, rid, r = item
-        new_id = owners.resolve(r.get(to_col)) if to_col else to_id
+        new_id = owners.resolve(r.get(to_col))
         rec = {"Row": n, "Record ID": rid,
                "Name": text(r.get("Contact Name") or r.get("Name") or
                             f"{text(r.get('First Name'))} {text(r.get('Last Name'))}".strip() or r.get("Company Name")),
                "Company Name": text(r.get("Company Name") or r.get("Company"))}
         if not new_id:
             return rec | {"Result": "NO OWNER", "Detail": f"no owner in {to_col!r}"}
-        # Per-row expected owner if that column has a value, else the job-wide one (None = 'any owner').
-        check_from = owners.resolve(r.get(from_col)) if from_col and text(r.get(from_col)) else from_id
+        if not text(r.get(from_col)):
+            return rec | {"Result": "NO CURRENT OWNER",
+                          "Detail": f"{from_col!r} is blank (write Any to change it whoever owns it)"}
+        check_from = None if _is_any(r.get(from_col)) else owners.resolve(r.get(from_col))
+        demote = _yes(r.get(keep_col)) if keep_col else False
         try:
-            b, a, s, d = change(rid, rtype, check_from, new_id)
+            b, a, s, d = change(rid, rtype, check_from, new_id, demote)
         except Exception as e:  # noqa: BLE001
             return rec | {"Result": "ERROR", "Detail": str(e)[:300]}
         rec.update({"Owner Before": b, "Owner After": a, "Result": s, "Detail": d})
-        if also_company:
+        if co_col and _yes(r.get(co_col)):
             # The company follows its contact: it only moves if the contact moved (or already belonged to,
             # or in a dry run would move to, the new owner). A contact SKIPPED by the safety check, or one
             # that failed, leaves its company alone.
@@ -166,7 +176,7 @@ def run(ctx, params: dict) -> dict:
                 try:
                     # Same "only if currently owned by" guard as the contact: a company that someone else
                     # owns today is SKIPPED, not taken from them.
-                    cb, ca, cs, cd = change(co, "Company", check_from, new_id)
+                    cb, ca, cs, cd = change(co, "Company", check_from, new_id, demote)
                     rec.update({"Company Owner Before": cb, "Company Owner After": ca,
                                 "Company Result": cs + (f" ({cd})" if cd else "")})
                 except Exception as e:  # noqa: BLE001

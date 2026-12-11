@@ -111,11 +111,16 @@ TEMPLATES: dict[str, list[Col]] = {
         Col("Contact ID", "Required (or Company ID)",
             "Erecruit Contact ID. For companies, rename this column to Company ID. A Search Contacts export works as-is.",
             "654321"),
+        Col("New Owner", REQ, "Who should own the record: owner name as in the owner table (or a Recruiter ID).",
+            "Max Montplaisir"),
+        Col("Current Owner", REQ, "Safety check: the record only changes if this person owns it today. "
+            "Write Any to change it whoever owns it. A blank cell skips the row.", "Brian Smith"),
+        Col("Keep Old Owner", OPT, "Yes = the old owner stays on as an additional owner. Blank = No.", "No"),
+        Col("Also Move Company", OPT, "Contacts only. Yes = also give the contact's company to the new owner "
+            "(only if the contact moved and the company passes the same Current Owner check). Blank = No.", "Yes"),
         Col("Contact Name", OPT, "Shown in the results only.", "Jane Doe"),
-        Col("Company ID", OPT, "Used when 'Also move each contact's company' is on (saves a lookup).", "123456"),
+        Col("Company ID", OPT, "Used with Also Move Company (saves a lookup).", "123456"),
         Col("Company Name", OPT, "Shown in the results only.", "Acme Electric LLC"),
-        Col("New Owner", OPT, "Only if you choose 'From a column' for the new owner: owner name per row.", "Max Montplaisir"),
-        Col("Current Owner", OPT, "Only if you choose 'Per-row column' for the safety check.", "Brian Smith"),
     ],
     "update-contact-fields": [
         Col("Contact ID", REQ, "Erecruit Contact ID. An add-contacts run log works as-is.", "654321"),

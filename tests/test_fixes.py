@@ -65,9 +65,9 @@ def test_company_only_follows_a_contact_that_moved_and_passes_the_owner_check(tm
     })
     monkeypatch.setattr(owner_update.lookups, "owners", lambda: FakeOwners())
     monkeypatch.setattr(owner_update, "client_for", lambda params, ctx=None: client)
-    src = _csv(tmp_path, "o.csv", "Contact ID,Company ID\n10,100\n11,101\n12,102\n")
-    job = _run(owner_update.run, {"_input": src, "dry_run": False, "confirm_live": True, "record_type": "Contact",
-                                  "to_owner": "b", "from_owner": "a", "also_company": True})
+    src = _csv(tmp_path, "o.csv", "Contact ID,Company ID,New Owner,Current Owner,Also Move Company\n"
+                                  "10,100,b,a,Yes\n11,101,b,a,Yes\n12,102,b,a,Yes\n")
+    job = _run(owner_update.run, {"_input": src, "dry_run": False, "confirm_live": True, "record_type": "Contact"})
     assert job.status == "succeeded", job.error
     rows = {r["Record ID"]: r for r in job.rows}
     assert rows[10]["Result"] == "UPDATED" and rows[10]["Company Result"] == "UPDATED"
@@ -177,3 +177,24 @@ def test_stopped_run_lists_contacts_not_reached(tmp_path, monkeypatch):
     job = _run(contact_fields.run, {"_input": src, "dry_run": False, "confirm_live": True, "type_id": 5})
     assert [r["Result"] for r in job.rows] == ["UPDATED", "STOPPED", "NOT RUN"]
     assert client.records[3]["TypeID"] == 1                    # contact 3 was never touched
+
+
+def test_owner_choices_come_from_the_sheet(tmp_path, monkeypatch):
+    A, C = 1, 3
+    client = FakeOwnerClient({("Contact", 20): [C], ("Contact", 21): [C], ("Contact", 22): [A]})
+    monkeypatch.setattr(owner_update.lookups, "owners", lambda: FakeOwners())
+    monkeypatch.setattr(owner_update, "client_for", lambda params, ctx=None: client)
+    # 20: "Any" skips the safety check; 21: blank Current Owner is never changed; 22: normal guarded move
+    src = _csv(tmp_path, "o.csv", "Contact ID,New Owner,Current Owner\n20,b,Any\n21,b,\n22,b,a\n")
+    job = _run(owner_update.run, {"_input": src, "dry_run": False, "confirm_live": True, "record_type": "Contact"})
+    assert job.status == "succeeded", job.error
+    rows = {r["Record ID"]: r["Result"] for r in job.rows}
+    assert rows == {20: "UPDATED", 21: "NO CURRENT OWNER", 22: "UPDATED"}
+
+
+def test_owner_update_needs_a_current_owner_column(tmp_path, monkeypatch):
+    monkeypatch.setattr(owner_update.lookups, "owners", lambda: FakeOwners())
+    src = _csv(tmp_path, "o.csv", "Contact ID,New Owner\n20,b\n")
+    job = _run(owner_update.run, {"_input": src, "dry_run": True, "record_type": "Contact"})
+    assert job.status == "failed" and "Current Owner" in job.error
+

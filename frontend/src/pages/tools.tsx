@@ -121,51 +121,19 @@ export function LoadPositionsPage() {
 }
 
 /**
- * Change the primary owner of contacts or companies. Each side (new owner / expected current owner)
- * is either one value for every row or a column in the file. Writes when Live.
+ * Change the primary owner of contacts or companies. The only choice here is which kind of record the file
+ * holds; new owner, current owner (safety check) and the Yes/No options are columns in the sheet. Writes when Live.
  */
 export function UpdateOwnersPage() {
-  const { meta } = useMode()
-  const owners = meta?.lookups.owners ?? []
   const [rtype, setRtype] = useState<'Contact' | 'Company'>('Contact')
-  const [toMode, setToMode] = useState<'one' | 'column'>('one')
-  const [to, setTo] = useState('')
-  const [toColumn, setToColumn] = useState('')
-  const [fromMode, setFromMode] = useState<'one' | 'column' | 'any'>('one')
-  const [from, setFrom] = useState('')
-  const [fromColumn, setFromColumn] = useState('')
-  const [alsoCompany, setAlsoCompany] = useState(false)
-  const [demote, setDemote] = useState(false)
-  // params: send only the field for the chosen mode and blank the other, so a value typed before
-  // switching modes can't sneak into the run.
-  // validate: the "current owner" is a safety check. In 'one' mode it is required, so skipping it
-  // means deliberately picking "Anyone".
   return (
     <ToolPage tool="update-owners"
-      intro="Moves the primary owner of contacts or companies. Each record is read first; it only changes if the current owner is the one you expect, and it is read back afterwards. Dry run reports what would change."
-      params={{ record_type: rtype, to_owner: toMode === 'one' ? to : '', to_column: toMode === 'column' ? toColumn : '',
-        from_owner: fromMode === 'one' ? from : '', from_column: fromMode === 'column' ? fromColumn : '',
-        any_owner: fromMode === 'any', also_company: alsoCompany, demote }}
-      validate={() => (toMode === 'one' && !to) || (toMode === 'column' && !toColumn) ? 'Choose the new owner.'
-        : fromMode === 'one' && !from ? 'Choose the current owner (safety check).' : null}
-      template={<>A "Contact ID" (or "Company ID") column - a Search Contacts export works as-is.</>}>
-      {/* suggestions for the owner inputs below (list="owners"); free text is still allowed */}
-      <datalist id="owners">{owners.map(o => <option key={o} value={o} />)}</datalist>
+      intro="Moves the primary owner of contacts or companies. Each record is read first; it only changes if the current owner is the one in your sheet, and it is read back afterwards. Dry run reports what would change."
+      params={{ record_type: rtype }}
+      template={<>Columns: {rtype} ID, New Owner, Current Owner (write <b>Any</b> to change it whoever owns it). Optional: Keep Old Owner (Yes/No){rtype === 'Contact' && <>, Also Move Company (Yes/No)</>}.</>}>
       <Field label="Records in the file">
         <Segmented value={rtype} onChange={setRtype} options={[{ value: 'Contact', label: 'Contacts' }, { value: 'Company', label: 'Companies' }]} />
       </Field>
-      <Field label="New owner">
-        <Segmented value={toMode} onChange={setToMode} options={[{ value: 'one', label: 'One owner' }, { value: 'column', label: 'From a column' }]} />
-        {toMode === 'one' ? <input list="owners" value={to} onChange={e => setTo(e.target.value)} placeholder="Owner name or Recruiter ID" />
-          : <input value={toColumn} onChange={e => setToColumn(e.target.value)} placeholder="Column name, e.g. New Owner" />}
-      </Field>
-      <Field label="Only change records currently owned by" hint="Safety check - records owned by someone else are skipped">
-        <Segmented value={fromMode} onChange={setFromMode} options={[{ value: 'one', label: 'This owner' }, { value: 'column', label: 'Per-row column' }, { value: 'any', label: 'Anyone' }]} />
-        {fromMode === 'one' && <input list="owners" value={from} onChange={e => setFrom(e.target.value)} placeholder="Current owner" />}
-        {fromMode === 'column' && <input value={fromColumn} onChange={e => setFromColumn(e.target.value)} placeholder="Column name" />}
-      </Field>
-      {rtype === 'Contact' && <Check label="Also move each contact's company to the new owner" checked={alsoCompany} onChange={setAlsoCompany} />}
-      <Check label="Keep the old owner as an additional owner" checked={demote} onChange={setDemote} />
     </ToolPage>
   )
 }

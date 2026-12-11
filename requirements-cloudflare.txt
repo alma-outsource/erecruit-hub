@@ -1,0 +1,3 @@
+# Packages for the Cloudflare container image (Dockerfile). Local installs only need requirements.txt.
+-r requirements.txt
+boto3>=1.34      # R2 (S3 API) for job history, see backend/erecruit_hub/storage.py

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .settings import settings
+from .storage import job_store
 
 # Caps that keep memory and API responses bounded. The full log is still on disk in job.log.
 MAX_LOG_LINES = 5000
@@ -196,6 +197,8 @@ class JobManager:
         # HUB_JOB_WORKERS jobs run at once (default 2); others wait as "queued". Rows inside a job have
         # their own parallelism, and all of them share the per-host rate limiter.
         self._pool = ThreadPoolExecutor(max_workers=settings().job_workers, thread_name_prefix="job")
+        # R2 copy of the history (Cloudflare hosting); None when HUB_R2_* is not set.
+        self._store = job_store()
         self._load_history()
 
     def submit(self, tool: str, title: str, params: dict, runner: Runner,
@@ -282,6 +285,11 @@ class JobManager:
             raise KeyError(job_id)
         return job
 
+    def active(self) -> int:
+        """Jobs queued or running. The Cloudflare Worker reads this (via /api/health) to keep the
+        container awake until they finish."""
+        return sum(1 for j in self.jobs.values() if j.status in ("queued", "running"))
+
     def list(self) -> list[Job]:
         """All known jobs, newest first."""
         return sorted(self.jobs.values(), key=lambda j: j.created, reverse=True)
@@ -297,9 +305,17 @@ class JobManager:
         tmp = job.dir / "job.json.tmp"
         tmp.write_text(json.dumps(d, default=str), encoding="utf-8")
         tmp.replace(job.dir / "job.json")
+        if self._store:
+            self._store.sync_dir(job.dir)
 
     def _load_history(self) -> None:
-        """Rebuild the job list from var/jobs/*/job.json at start-up."""
+        """Rebuild the job list from var/jobs/*/job.json at start-up (after pulling it from R2 if set)."""
+        if self._store:
+            try:
+                self._store.restore(settings().jobs_dir)
+            except Exception:  # noqa: BLE001 - start without old history rather than not start
+                import logging
+                logging.getLogger("erecruit_hub.storage").exception("R2 restore failed")
         for f in settings().jobs_dir.glob("*/job.json"):
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
