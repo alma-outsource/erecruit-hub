@@ -68,6 +68,8 @@ class Job:
     rows: list[dict] = field(default_factory=list)
     artifacts: list[str] = field(default_factory=list)
     input_name: str = ""
+    run_by: str = ""                # who started it: signed-in email on Cloudflare, Windows user locally
+    cancelled_by: str = ""
     logs: list[LogLine] = field(default_factory=list)
     _seq: int = 0
     # Cancellation is cooperative: the API sets this event and the tool checks it between rows.
@@ -202,14 +204,14 @@ class JobManager:
         self._load_history()
 
     def submit(self, tool: str, title: str, params: dict, runner: Runner,
-               input_file: Path | None = None) -> Job:
+               input_file: Path | None = None, run_by: str = "") -> Job:
         """Queue a job and return it immediately (web path).
 
         ``input_file`` is moved into the job folder as ``input_<name>`` so the job keeps its own copy
         (this is what makes "rerun live" possible later); the tool finds it in ``params["_input"]``.
         """
         job = Job(id=time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6], tool=tool,
-                  title=title, params=params)
+                  title=title, params=params, run_by=run_by)
         job.dir.mkdir(parents=True, exist_ok=True)
         if input_file:
             dest = job.dir / ("input_" + input_file.name)
@@ -250,7 +252,7 @@ class JobManager:
     def _execute(self, job: Job, ctx: JobContext, runner: Runner, params: dict) -> None:
         """Run the tool and record the outcome. Never raises: failures become status "failed"."""
         job.status, job.started = "running", time.time()
-        ctx.log(f"Started {job.title}")
+        ctx.log(f"Started {job.title}" + (f" (run by {job.run_by})" if job.run_by else ""))
         # Saved now as "running": if the server stops mid-job, the restart finds it and marks it
         # "Interrupted" instead of the job silently vanishing from history.
         self._persist(job)
@@ -272,9 +274,13 @@ class JobManager:
             job.finished = time.time()
             self._persist(job)
 
-    def cancel(self, job_id: str) -> Job:
+    def cancel(self, job_id: str, by: str = "") -> Job:
         """Ask a job to stop. It ends at its next check_cancelled(); rows already done are kept."""
         job = self.get(job_id)
+        if job.status in ("queued", "running") and not job._cancel.is_set():
+            job.cancelled_by = by
+            if by:
+                JobContext(job).warn(f"Cancel requested by {by}")
         job._cancel.set()
         return job
 
@@ -321,7 +327,7 @@ class JobManager:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 job = Job(id=d["id"], tool=d["tool"], title=d["title"], params=d.get("params", {}))
                 for k in ("status", "created", "started", "finished", "done", "total", "stage", "summary",
-                          "error", "columns", "rows", "artifacts", "input_name"):
+                          "error", "columns", "rows", "artifacts", "input_name", "run_by", "cancelled_by"):
                     if k in d:
                         setattr(job, k, d[k])
                 job.logs = [LogLine(**line) for line in d.get("logs", [])]

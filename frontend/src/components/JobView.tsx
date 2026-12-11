@@ -108,11 +108,12 @@ export function JobView({ jobId }: { jobId: string }) {
     } catch (e) { setError(String(e)) }
   }
 
-  // The four facts tiles under the title (target / mode / input / time)
+  // The fact tiles under the title (target / mode / input / run by / time)
   const meta4: [string, string][] = [
     ['Target', `${String(job.params.entity ?? '-')} / ${String(job.params.environment ?? '-')}`],
     ['Mode', tool?.writes ? (wasDry ? 'Dry run' : 'LIVE') : 'Read-only'],
     ['Input', job.input_name || '-'],
+    ['Run by', job.run_by || 'unknown'],
     ['Time', fmtSecs(job.elapsed)],
   ]
 
@@ -126,7 +127,7 @@ export function JobView({ jobId }: { jobId: string }) {
           {!running && <button className="btn" onClick={() => api.rerun(job.id, { dry_run: true }).then(j => navigate(`/jobs/${j.id}`)).catch(e => setError(String(e)))}>
             <ArrowPathIcon className="size-4" />Run again (dry)</button>}
         </>}>
-        <dl className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <dl className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
           {meta4.map(([k, v]) => (
             <div key={k} className="rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-100">
               <dt className="font-display text-[11px] font-bold uppercase tracking-wider text-slate-400">{k}</dt>

@@ -132,12 +132,13 @@ function JobList({ jobs }: { jobs: Job[] }) {
     <div className="overflow-x-auto">
       <table className="min-w-full text-[15px]">
         <thead className="border-b border-slate-100"><tr>
-          {['Job', 'Status', 'Target', 'Rows', 'Started', 'Time'].map(h => <th key={h} className={TH}>{h}</th>)}
+          {['Job', 'Status', 'Run by', 'Target', 'Rows', 'Started', 'Time'].map(h => <th key={h} className={TH}>{h}</th>)}
         </tr></thead>
         <tbody className="divide-y divide-slate-100">{jobs.map(j => (
           <tr key={j.id} className="cursor-pointer transition hover:bg-brand-50/60" onClick={() => navigate(`/jobs/${j.id}`)}>
             <td className="px-4 py-3 font-display font-bold text-slate-800">{j.title}</td>
             <td className="px-4 py-3"><Badge value={j.status} /></td>
+            <td className="px-4 py-3 text-slate-600" title={j.cancelled_by ? `Cancelled by ${j.cancelled_by}` : undefined}>{j.run_by || 'unknown'}</td>
             <td className="px-4 py-3 capitalize text-slate-600">{String(j.params.entity ?? '')} / {String(j.params.environment ?? '')}
               {j.params.dry_run === false && <span className="ml-2 rounded bg-rose-100 px-1.5 font-display text-[11px] font-bold text-rose-700">LIVE</span>}</td>
             <td className="px-4 py-3 font-display font-bold text-slate-700">{j.row_count}</td>
@@ -153,6 +154,9 @@ function JobList({ jobs }: { jobs: Job[] }) {
 /** All jobs (web and CLI). */
 export function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [who, setWho] = useState('')
+  const people = [...new Set(jobs.map(j => j.run_by || 'unknown'))].sort()
+  const shown = who ? jobs.filter(j => (j.run_by || 'unknown') === who) : jobs
   // Refresh every 3 s so running jobs' status and newly started jobs (e.g. from the CLI) appear by themselves.
   useEffect(() => {
     const load = () => api.jobs().then(setJobs).catch(() => {})
@@ -162,8 +166,14 @@ export function JobsPage() {
   }, [])
   return (
     <div className="space-y-6">
-      <PageHead title="Job history">Every run - from the web app or the command line - with its log, results and files. Kept in <code>var/jobs</code>.</PageHead>
-      <Card><JobList jobs={jobs} /></Card>
+      <PageHead title="Job history">Every run - from the web app or the command line - with who ran it, its log, results and files. Kept in <code>var/jobs</code>.</PageHead>
+      <Card actions={<>
+        <select className="w-auto" value={who} onChange={e => setWho(e.target.value)} aria-label="Filter by person">
+          <option value="">Everyone</option>
+          {people.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <a className="btn" href={api.jobLogUrl} download>Download log</a>
+      </>}><JobList jobs={shown} /></Card>
     </div>
   )
 }

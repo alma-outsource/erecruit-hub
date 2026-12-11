@@ -10,6 +10,7 @@ read-only tools are always forced to dry run, and credentials are never returned
 from __future__ import annotations
 
 import asyncio
+import getpass
 import io
 import json
 import re
@@ -17,7 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -27,7 +28,7 @@ from .clients.auth import TOKENS
 from .clients.quicksearch import QuickSearchError, quicksearch
 from .jobs import manager
 from .settings import ENTITIES, ENVIRONMENTS, FRONTEND_DIST, credential_status, env, settings, target
-from .tables import list_sheets, read_table
+from .tables import list_sheets, read_table, write_xlsx
 from .templates import TEMPLATES, template_name, write_template
 from .tools import TOOLS
 
@@ -256,8 +257,25 @@ def tool_template(tool: str):
 
 
 # ------------------------------------------------------------------ jobs
+# Who is using the app, recorded on every job as "Run by". On Cloudflare the Worker puts the verified
+# sign-in email in X-Hub-User (after deleting any copy the browser sent) and HUB_TRUST_USER_HEADER=1
+# says to believe it. Run locally there is no sign-in, so the header is ignored and the Windows user
+# running the server is recorded instead.
+USER_HEADER = "x-hub-user"
+
+
+def _who(request: Request) -> str:
+    if env("HUB_TRUST_USER_HEADER") == "1":
+        return request.headers.get(USER_HEADER, "").strip().lower() or "unknown"
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - no user name available (e.g. some containers)
+        return "local"
+
+
 @app.post("/api/tools/{tool}/jobs")
-async def create_job(tool: str, params: str = Form("{}"), file: UploadFile | None = File(None)):
+async def create_job(request: Request, tool: str, params: str = Form("{}"),
+                     file: UploadFile | None = File(None)):
     """Start a tool run on an uploaded file. Returns the new job immediately; progress comes via /events.
 
     ``params`` is a JSON string of tool options (multipart forms can't carry nested JSON directly).
@@ -279,12 +297,12 @@ async def create_job(tool: str, params: str = Form("{}"), file: UploadFile | Non
     if not spec.writes:
         p["dry_run"] = True
     input_file = await _save_upload(file)
-    job = manager().submit(tool, _title(spec, p, file.filename), p, spec.run, input_file)
+    job = manager().submit(tool, _title(spec, p, file.filename), p, spec.run, input_file, run_by=_who(request))
     return job.to_dict()
 
 
 @app.post("/api/jobs/{job_id}/rerun")
-def rerun(job_id: str, body: dict):
+def rerun(request: Request, job_id: str, body: dict):
     """Run the same file and settings again - typically 'preview looked right, now run it live'."""
     old = _job(job_id)
     spec = TOOLS[old.tool]
@@ -300,7 +318,7 @@ def rerun(job_id: str, body: dict):
         raise HTTPException(410, "The original input file is no longer available.")
     tmp = Path(tempfile.mkdtemp(prefix="hub_", dir=settings().work_dir)) / old.input_name
     tmp.write_bytes(src.read_bytes())
-    job = manager().submit(old.tool, _title(spec, p, old.input_name), p, spec.run, tmp)
+    job = manager().submit(old.tool, _title(spec, p, old.input_name), p, spec.run, tmp, run_by=_who(request))
     return job.to_dict()
 
 
@@ -311,10 +329,42 @@ def _title(spec, p: dict, filename: str | None) -> str:
 
 
 @app.get("/api/jobs")
-def list_jobs(limit: int = 100, tool: str = ""):
+def list_jobs(limit: int = 100, tool: str = "", run_by: str = ""):
     """Job history, newest first, without rows or logs (they are fetched per job)."""
-    jobs = [j for j in manager().list() if not tool or j.tool == tool]
+    jobs = [j for j in manager().list() if (not tool or j.tool == tool) and (not run_by or j.run_by == run_by)]
     return [j.to_dict() for j in jobs[:limit]]
+
+
+LOG_COLUMNS = ["Created", "Run by", "Tool", "Environment", "Entity", "Mode", "Input file", "Status",
+               "Results", "Error", "Cancelled by", "Started", "Finished", "Job ID"]
+
+
+def _when(ts) -> str:
+    """Timestamp -> '2026-12-11 14:03:05 EST' in the server's time zone (UTC on Cloudflare)."""
+    return time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(ts)) if ts else ""
+
+
+def _log_row(j) -> dict:
+    spec = TOOLS.get(j.tool)
+    p = j.params or {}
+    mode = "Read only" if spec and not spec.writes else ("Dry run" if p.get("dry_run", True) else "LIVE")
+    results = (j.summary or {}).get("results")
+    return {"Created": _when(j.created), "Run by": j.run_by or "unknown", "Tool": spec.title if spec else j.tool,
+            "Environment": p.get("environment", ""), "Entity": p.get("entity", ""), "Mode": mode,
+            "Input file": j.input_name, "Status": j.status, "Error": j.error, "Cancelled by": j.cancelled_by,
+            "Results": ", ".join(f"{k} {v}" for k, v in results.items()) if isinstance(results, dict) else "",
+            "Started": _when(j.started), "Finished": _when(j.finished), "Job ID": j.id}
+
+
+# Registered before /api/jobs/{job_id} so "log.xlsx" is not taken for a job id.
+@app.get("/api/jobs/log.xlsx")
+def job_log():
+    """Every job ever run, one row each (who, what, when, how it ended), as a spreadsheet."""
+    rows = [_log_row(j) for j in manager().list()]
+    out = Path(tempfile.mkdtemp(prefix="hub_", dir=settings().work_dir)) / "job_log.xlsx"
+    write_xlsx(out, [("Job log", LOG_COLUMNS, rows)])
+    stamp = time.strftime("%Y%m%d")
+    return FileResponse(out, filename=f"erecruit_hub_job_log_{stamp}.xlsx")
 
 
 def _job(job_id: str):
@@ -332,10 +382,10 @@ def get_job(job_id: str, rows: bool = True, log_after: int = 0):
 
 
 @app.post("/api/jobs/{job_id}/cancel")
-def cancel_job(job_id: str):
+def cancel_job(request: Request, job_id: str):
     """Request cancellation; the job stops at its next check and keeps the rows already done."""
     _job(job_id)
-    return manager().cancel(job_id).to_dict()
+    return manager().cancel(job_id, by=_who(request)).to_dict()
 
 
 @app.get("/api/jobs/{job_id}/events")

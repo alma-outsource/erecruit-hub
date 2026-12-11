@@ -71,6 +71,8 @@ export interface Job {
   row_count: number
   artifacts: string[]   // output file names, downloadable via api.fileUrl
   input_name: string
+  run_by: string        // signed-in email on the hosted app, Windows user locally, '' for old jobs
+  cancelled_by: string
 }
 
 /** Quick look at an uploaded spreadsheet before running: sheets, headers and the first few rows. */
@@ -150,5 +152,6 @@ export const api = {
     request<Job>(`/api/jobs/${id}/rerun`, json(body)),
   // A URL, not a fetch: used as an <a download> href for job output files.
   fileUrl: (id: string, name: string) => `/api/jobs/${id}/files/${encodeURIComponent(name)}`,
+  jobLogUrl: '/api/jobs/log.xlsx',
   templateUrl: (tool: string) => `/api/tools/${encodeURIComponent(tool)}/template`,
 }

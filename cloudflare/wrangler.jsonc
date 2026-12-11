@@ -22,7 +22,10 @@
     "HUB_ALLOWED_HOSTS": "erecruit-hub.outsourceapps.workers.dev",
     // R2's S3 address for this account (IT at Outsource).
     "HUB_R2_ENDPOINT": "https://5f4026f2df85088dc0a3a01baa88c08a.r2.cloudflarestorage.com",
-    "HUB_R2_BUCKET": "erecruit-hub-jobs"
+    "HUB_R2_BUCKET": "erecruit-hub-jobs",
+    // The app records the X-Hub-User header (set by the Worker from the verified sign-in) as "Run by".
+    // Only set this where the Worker is in front: without it the app ignores the header.
+    "HUB_TRUST_USER_HEADER": "1"
   },
 
   "containers": [

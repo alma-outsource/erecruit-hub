@@ -32,7 +32,7 @@ const PASS_THROUGH = [
   "ERECRUIT_USER", "ERECRUIT_PASS", "GOOGLE_MAPS_API_KEY",
   "ERECRUIT_HOST", "ERECRUIT_HOST_CF", "ERECRUIT_TEST_HOST", "ERECRUIT_TEST_HOST_CF",
   "HUB_ROW_WORKERS", "HUB_JOB_WORKERS", "HUB_WEBAPI_RATE", "HUB_QS_RATE", "HUB_REQUEST_TIMEOUT",
-  "HUB_ALLOWED_HOSTS",
+  "HUB_ALLOWED_HOSTS", "HUB_TRUST_USER_HEADER",
   "HUB_R2_ENDPOINT", "HUB_R2_BUCKET", "HUB_R2_ACCESS_KEY_ID", "HUB_R2_SECRET_ACCESS_KEY",
 ];
 
@@ -75,7 +75,13 @@ export class HubContainer extends Container<Env> {
 // JWKS fetchers are cached per team domain for the life of the isolate.
 const jwks = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
-async function accessCheck(request: Request, env: Env): Promise<Response | null> {
+// Header carrying the signed-in person's email to the app, which records it on every job ("Run by").
+// The Worker always deletes any copy the browser sent and sets it only from the verified sign-in,
+// so nobody can run a job under someone else's name.
+const USER_HEADER = "X-Hub-User";
+
+/** Returns the verified email (or "" if the token has none), or a Response refusing the request. */
+async function accessCheck(request: Request, env: Env): Promise<Response | string> {
   if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
     // Fail closed: never serve the app without a login in front of it.
     return new Response("Cloudflare Access is not configured (ACCESS_TEAM_DOMAIN / ACCESS_AUD).", { status: 500 });
@@ -89,8 +95,8 @@ async function accessCheck(request: Request, env: Env): Promise<Response | null>
     jwks.set(issuer, keys);
   }
   try {
-    await jwtVerify(token, keys, { issuer, audience: env.ACCESS_AUD });
-    return null;
+    const { payload } = await jwtVerify(token, keys, { issuer, audience: env.ACCESS_AUD });
+    return typeof payload.email === "string" ? payload.email.toLowerCase() : "";
   } catch {
     return new Response("Sign-in is not valid. Reload the page to sign in again.", { status: 403 });
   }
@@ -98,8 +104,11 @@ async function accessCheck(request: Request, env: Env): Promise<Response | null>
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const denied = await accessCheck(request, env);
-    if (denied) return denied;
-    return getContainer(env.HUB, "hub").fetch(request);
+    const who = await accessCheck(request, env);
+    if (who instanceof Response) return who;
+    const headers = new Headers(request.headers);
+    headers.delete(USER_HEADER);
+    if (who) headers.set(USER_HEADER, who);
+    return getContainer(env.HUB, "hub").fetch(new Request(request, { headers }));
   },
 } satisfies ExportedHandler<Env>;

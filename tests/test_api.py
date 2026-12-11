@@ -63,3 +63,45 @@ def test_rerun_copies_input_and_overrides_mode():
     assert c.post(f"/api/jobs/{j['id']}/rerun", json={"dry_run": False}).status_code == 400
     r = c.post(f"/api/jobs/{j['id']}/rerun", json={"dry_run": True}).json()
     assert _wait(c, r["id"])["status"] == "succeeded"
+
+
+def _start(c, headers=None):
+    with open(FIXTURES / "companies.csv", "rb") as f:
+        return c.post("/api/tools/load-companies/jobs", files={"file": ("companies.csv", f, "text/csv")},
+                      data={"params": json.dumps({"dry_run": True, "precheck": False})}, headers=headers or {}).json()
+
+
+def test_hosted_app_records_the_signed_in_user_on_jobs_and_reruns(monkeypatch):
+    monkeypatch.setenv("HUB_TRUST_USER_HEADER", "1")
+    c = _client()
+    j = _wait(c, _start(c, {"X-Hub-User": "Pat@Example.com"})["id"])
+    assert j["run_by"] == "pat@example.com"
+    r = c.post(f"/api/jobs/{j['id']}/rerun", json={"dry_run": True}, headers={"X-Hub-User": "sam@example.com"}).json()
+    assert r["run_by"] == "sam@example.com"
+    # history survives a restart with the name
+    from erecruit_hub import jobs
+    jobs._manager = None
+    assert c.get(f"/api/jobs/{j['id']}").json()["run_by"] == "pat@example.com"
+    assert [x["id"] for x in c.get("/api/jobs?run_by=pat@example.com").json()] == [j["id"]]
+
+
+def test_local_app_ignores_the_user_header(monkeypatch):
+    monkeypatch.delenv("HUB_TRUST_USER_HEADER", raising=False)
+    monkeypatch.setattr("getpass.getuser", lambda: "alma")
+    c = _client()
+    j = _wait(c, _start(c, {"X-Hub-User": "someone-else@example.com"})["id"])
+    assert j["run_by"] == "alma"
+
+
+def test_job_log_download_lists_every_job(monkeypatch):
+    monkeypatch.setenv("HUB_TRUST_USER_HEADER", "1")
+    c = _client()
+    j = _wait(c, _start(c, {"X-Hub-User": "pat@example.com"})["id"])
+    r = c.get("/api/jobs/log.xlsx")
+    assert r.status_code == 200
+    import io
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(r.content)).active
+    head = [c.value for c in ws[1]]
+    row = dict(zip(head, [c.value for c in ws[2]]))
+    assert row["Run by"] == "pat@example.com" and row["Job ID"] == j["id"] and row["Mode"] == "Dry run"
