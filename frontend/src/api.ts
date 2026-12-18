@@ -23,6 +23,8 @@ export interface Option { label: string; value: number }
 
 /** App-wide reference data loaded once at startup: tool list plus dropdown lookups. */
 export interface Meta {
+  /** Signed-in person on the hosted (Cloudflare Access) app; null when run locally, where there is no sign-in. */
+  user: { name: string; email: string } | null
   tools: ToolInfo[]
   environments: Environment[]
   entities: Entity[]

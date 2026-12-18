@@ -26,6 +26,14 @@ def test_meta_lists_every_tool_and_lookups():
     assert any(o == "Casey Merriman" for o in m["lookups"]["owners"])
 
 
+def test_meta_shows_the_signed_in_user_only_on_the_hosted_app(monkeypatch):
+    monkeypatch.delenv("HUB_TRUST_USER_HEADER", raising=False)
+    assert _client().get("/api/meta", headers={"X-Hub-User": "pat@example.com"}).json()["user"] is None
+    monkeypatch.setenv("HUB_TRUST_USER_HEADER", "1")
+    u = _client().get("/api/meta", headers={"X-Hub-User": "Pat@Example.com", "X-Hub-User-Name": "Pat"}).json()["user"]
+    assert u == {"name": "Pat", "email": "pat@example.com"}
+
+
 def test_inspect_suggests_tool():
     c = _client()
     with open(FIXTURES / "companies.csv", "rb") as f:

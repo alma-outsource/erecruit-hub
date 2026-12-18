@@ -85,10 +85,19 @@ def health():
 
 
 @app.get("/api/meta")
-def meta():
-    """Tool list and dropdown options for the frontend (owners, types, sources, industries, tags...)."""
+def meta(request: Request):
+    """Tool list and dropdown options for the frontend (owners, types, sources, industries, tags...).
+
+    ``user`` is the signed-in person on the hosted app (the UI shows it with a Sign out button), or null
+    when run locally, where there is no sign-in and so nothing to sign out of.
+    """
     owners = lookups.owners()
+    user = None
+    if env("HUB_TRUST_USER_HEADER") == "1":
+        name, email = _who(request)
+        user = {"name": name, "email": email}
     return {
+        "user": user,
         "tools": [{"name": t.name, "title": t.title, "description": t.description, "writes": t.writes,
                    "replaces": t.replaces} for t in TOOLS.values()],
         "environments": ENVIRONMENTS,
