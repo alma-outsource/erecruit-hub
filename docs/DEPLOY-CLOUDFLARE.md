@@ -154,6 +154,13 @@ cd cloudflare; npx wrangler tail
 
 **Who can sign in:** edit the Access policy (step 5). No redeploy is needed.
 
+**Signing out:** the top bar shows the signed-in name and a **Sign out** button. It opens Cloudflare's
+`/cdn-cgi/access/logout`, which ends the Access sign-in for the app. Jobs already running keep going. With
+Instant Auth on, opening the app again while still signed in to Microsoft (Outlook, Teams in the browser)
+goes straight back in without asking for a password; to make someone sign in fully again, they also sign
+out of Microsoft. To end everyone's sessions at once, use Zero Trust > Access > Applications >
+erecruit-hub > **Revoke existing tokens**. Running locally there is no sign-in, so there is no button.
+
 **Who ran what:** every job records the signed-in person's name ("Run by", with their email beside it,
 and "Cancelled by" if someone pressed Cancel). Job history shows it and can filter by person; **Download
 log** there gives one spreadsheet of every job. The Worker takes the email from the verified Access

@@ -2,8 +2,9 @@
 // sticky top bar with the three global toggles (Environment / Entity / Run mode), warning banners
 // for Live mode and the test environment, and the routed page itself via <Outlet>.
 import {
-  ArrowsRightLeftIcon, BeakerIcon, BriefcaseIcon, BuildingOffice2Icon, Cog6ToothIcon, DocumentDuplicateIcon,
-  Bars3Icon, ExclamationTriangleIcon, HomeIcon, MagnifyingGlassIcon, MapPinIcon, PencilSquareIcon, QueueListIcon, UserPlusIcon,
+  ArrowRightStartOnRectangleIcon, ArrowsRightLeftIcon, BeakerIcon, BriefcaseIcon, BuildingOffice2Icon, Cog6ToothIcon, DocumentDuplicateIcon,
+  Bars3Icon, ExclamationTriangleIcon, HomeIcon, MagnifyingGlassIcon, MapPinIcon, PencilSquareIcon, QueueListIcon, UserCircleIcon,
+  UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { useState, type ComponentType, type SVGProps } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
@@ -12,6 +13,13 @@ import { LiveDialog } from './LiveDialog'
 import { Segmented } from './ui'
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>
+
+/**
+ * Cloudflare Access's sign-out address. Cloudflare answers it itself (it never reaches the Worker or the
+ * app): it clears the Access sign-in cookie and shows a "You have been logged out" page. Visiting the app
+ * again goes back through the Microsoft sign-in.
+ */
+const SIGN_OUT_URL = '/cdn-cgi/access/logout'
 
 /** Sidebar menu, grouped by section ('' = no heading). Paths must match the routes in main.tsx. */
 export const NAV: { section: string; items: { to: string; label: string; icon: Icon }[] }[] = [
@@ -38,7 +46,8 @@ export const NAV: { section: string; items: { to: string; label: string; icon: I
 
 /** Page frame used as the parent route for every page. */
 export function Layout() {
-  const { environment, setEnvironment, entity, setEntity, dryRun, setDryRun } = useMode()
+  const { environment, setEnvironment, entity, setEntity, dryRun, setDryRun, meta } = useMode()
+  const user = meta?.user  // null when run locally: no sign-in, so no Sign out button
   const [menu, setMenu] = useState(false)  // mobile sidebar open?
 
   // Switching to Live goes through a confirmation dialog first; switching back to Dry run is instant.
@@ -96,6 +105,18 @@ export function Layout() {
               <Segmented value={dryRun ? 'dry' : 'live'} onChange={v => toggleLive(v === 'live')} danger="live"
                 options={[{ value: 'dry', label: 'Dry run' }, { value: 'live', label: 'Live' }]} />
             </Toggle>
+            {user && (
+              <div className="flex items-center gap-2 border-l border-slate-200 pl-4">
+                <UserCircleIcon className="size-5 shrink-0 text-slate-400" />
+                <span className="max-w-48 truncate font-display text-sm font-bold text-navy-900" title={user.email}>{user.name}</span>
+                {/* A full page load, not a router link: the address is Cloudflare's, not one of the app's routes.
+                    Jobs already running keep running on the server after sign-out. */}
+                <a href={SIGN_OUT_URL}
+                  className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-display text-sm font-bold text-slate-500 hover:bg-slate-100 hover:text-navy-900">
+                  <ArrowRightStartOnRectangleIcon className="size-4" />Sign out
+                </a>
+              </div>
+            )}
           </div>
         </header>
         {/* Always-visible red banner while Live is on, so nobody forgets they are about to write. */}

@@ -127,6 +127,45 @@ def split_list(v: Any) -> list[str]:
     return [p.strip() for p in s.split(",") if p.strip()]
 
 
+# An ignored column whose header matches this almost certainly holds data the user expected to load
+# (a contact's email, a phone, an address...). Headers are compared after tables.header_key().
+LOADABLE_LOOKING = re.compile(r"email|mobile|cellphone|phone|direct|role|title|firstname|lastname|contactname|"
+                              r"fullname|person|address|street|city|location|zip|postal|website|mainline")
+
+
+def check_columns(ctx: JobContext, params: dict, used: dict[str, str], ignored: list[str],
+                  problems: list[str], notes: list[str] = ()) -> None:
+    """Show which columns a loader will use, and refuse a live run when the sheet looks wrong.
+
+    used: sheet header -> what the tool loads it as. ignored: headers it does not read. problems: reasons
+    the sheet looks mis-shaped (wrong template, columns it will silently drop...). Ignored columns that
+    look like contact/phone/address data are added to problems here. notes are warnings that never block.
+
+    A dry run logs the problems as warnings and carries on so the user can see the preview. A live run
+    raises before anything is written: a wrong sheet must be fixed, not loaded.
+    """
+    from ..tables import header_key
+    ctx.log("Columns used: " + (", ".join(f"{h} -> {f}" for h, f in used.items()) or "none"))
+    if ignored:
+        ctx.log("Columns ignored: " + ", ".join(ignored))
+    problems = list(problems)
+    dropped = [h for h in ignored if LOADABLE_LOOKING.search(header_key(h))]
+    if dropped:
+        problems.append(f"These columns look like data to load, but this tool doesn't read them and "
+                        f"would drop them: {', '.join(dropped)}. Rename them to the template's headers.")
+    for n in notes:
+        ctx.warn(n)
+    if not problems:
+        return
+    if params.get("dry_run", True):
+        for p in problems:
+            ctx.warn(p)
+        ctx.warn("A live run of this sheet will be refused until the problems above are fixed.")
+        return
+    raise ValueError("The sheet doesn't match this tool's template; nothing was changed. "
+                     + " ".join(problems))
+
+
 def require_live_confirmation(params: dict) -> None:
     """Server-side half of the safety model: a live run must also carry confirm_live=true.
 

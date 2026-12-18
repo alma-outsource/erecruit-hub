@@ -65,8 +65,32 @@ def list_sheets(path: Path) -> list[str]:
         wb.close()
 
 
+def find_header_row(raw: list[list[Any]], look_ahead: int = 20) -> int | None:
+    """Index of the header row: the first row with two or more filled cells.
+
+    Rows above it with a single filled cell are banner titles or notes ("OUTSOURCE | DATA CENTER
+    PROSPECTS") and are skipped. Only the first `look_ahead` non-empty rows are searched; a sheet with no
+    such row (a one-column list) falls back to its first non-empty row. None for an empty sheet.
+    """
+    first = None
+    seen = 0
+    for i, r in enumerate(raw):
+        filled = sum(1 for c in r if cell_str(c))
+        if not filled:
+            continue
+        if first is None:
+            first = i
+        if filled >= 2:
+            return i
+        seen += 1
+        if seen >= look_ahead:
+            break
+    return first
+
+
 def read_table(path: Path, sheet: str | None = None) -> Table:
-    """Header = first non-empty row. Fully blank rows are dropped."""
+    """Header = first row with two or more filled cells (title rows above it are skipped, see
+    :func:`find_header_row`). Fully blank rows are dropped."""
     path = Path(path)
     ext = path.suffix.lower()
     if ext in {".csv", ".txt"}:
@@ -94,7 +118,7 @@ def read_table(path: Path, sheet: str | None = None) -> Table:
     else:
         raise ValueError(f"Unsupported file type: {ext or '(none)'}")
 
-    start = next((i for i, r in enumerate(raw) if any(cell_str(c) for c in r)), None)
+    start = find_header_row(raw)
     if start is None:
         return Table(sheet_name, [], [], [])
     headers = [cell_str(h) for h in raw[start]]
