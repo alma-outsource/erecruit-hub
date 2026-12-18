@@ -3,7 +3,7 @@
 // for Live mode and the test environment, and the routed page itself via <Outlet>.
 import {
   ArrowRightStartOnRectangleIcon, ArrowsRightLeftIcon, BeakerIcon, BriefcaseIcon, BuildingOffice2Icon, Cog6ToothIcon, DocumentDuplicateIcon,
-  Bars3Icon, ExclamationTriangleIcon, HomeIcon, MagnifyingGlassIcon, MapPinIcon, PencilSquareIcon, QueueListIcon, UserCircleIcon,
+  Bars3Icon, ExclamationTriangleIcon, HomeIcon, MagnifyingGlassIcon, MapPinIcon, PencilSquareIcon, QueueListIcon, SparklesIcon, UserCircleIcon,
   UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { useState, type ComponentType, type SVGProps } from 'react'
@@ -30,6 +30,7 @@ export const NAV: { section: string; items: { to: string; label: string; icon: I
     { to: '/addresses', label: 'Validate addresses', icon: MapPinIcon },
   ] },
   { section: 'Load', items: [
+    { to: '/sanitize', label: 'Sanitize a sheet', icon: SparklesIcon },
     { to: '/load/companies', label: 'New companies', icon: BuildingOffice2Icon },
     { to: '/load/contacts', label: 'Contacts to companies', icon: UserPlusIcon },
     { to: '/load/positions', label: 'Positions', icon: BriefcaseIcon },

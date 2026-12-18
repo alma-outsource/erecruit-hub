@@ -284,11 +284,15 @@ def check_company(c: CompanyIn, qs: QuickSearch, entities: list[str], site: str)
         cm = max(company_match(t, h.name) for t in terms)
         if not cm:
             continue
-        # Same name in the same state and entity is the same company. Same name elsewhere may be a
-        # branch office or a different firm, so a person decides (REVIEW).
-        _, st = h.city_state
+        # Same name in the same city (or state, when a city is missing) and entity is the same company.
+        # Same name in another city of the state is usually another branch, and elsewhere may be a
+        # different firm, so a person decides (REVIEW).
+        hcity, st = h.city_state
         same_state = bool(c.state) and st == c.state
-        if cm == STRONG and same_state and h.entity == site:
+        other_city = bool(c.city and hcity) and hcity.lower() != c.city.lower()
+        if cm == STRONG and same_state and h.entity == site and other_city:
+            found.append((MEDIUM, f"same name in {st}, other city ({hcity})", h))
+        elif cm == STRONG and same_state and h.entity == site:
             found.append((STRONG, f"same name in {st}", h))
         elif cm == STRONG and same_state:
             found.append((MEDIUM, f"same name in {st}, but in {h.entity.title()}", h))
@@ -306,8 +310,12 @@ def check_company(c: CompanyIn, qs: QuickSearch, entities: list[str], site: str)
             for h in phone_hits:
                 if h.about != "Company":
                     continue
-                if max(company_match(t, h.name) for t in terms) and h.entity == site:
+                hcity, _ = h.city_state
+                other_city = bool(c.city and hcity) and hcity.lower() != c.city.lower()
+                if max(company_match(t, h.name) for t in terms) and h.entity == site and not other_city:
                     found.append((STRONG, f"same phone {c.phone} + similar name", h))
+                elif max(company_match(t, h.name) for t in terms) and h.entity == site:
+                    found.append((MEDIUM, f"same phone {c.phone} + similar name, other city ({hcity})", h))
                 else:
                     found.append((MEDIUM, f"same phone {c.phone} as '{h.name}'", h))
     res = _pick(c.key, c.name, found, failed)       # failures are kept in Notes either way

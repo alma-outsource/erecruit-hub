@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .. import lookups
-from ..reference import (ADDRESS_TYPE_ID, AUDIT_NOTE, CONTACT_AUDIT_NOTE, COMM_EMAIL, COMM_MOBILE, COMM_WEBSITE, COMM_WORK,
+from ..reference import (ADDRESS_TYPE_ID, CONTACT_TYPES, AUDIT_NOTE, CONTACT_AUDIT_NOTE, COMM_EMAIL, COMM_MOBILE, COMM_WEBSITE, COMM_WORK,
                          COUNTRY_USA, DEFAULT_COMPANY_STATUS_ID, DEFAULT_CONTACT_STATUS_ID, DEFAULT_SOURCE_ID,
                          INVOICE_MODE_ID, OWNER_ADDITIONAL_TYPE_ID)
 from ..tables import header_key, read_table, write_csv, write_xlsx
@@ -54,6 +54,8 @@ ALIASES = {
     "contactworkphone": "WorkPhone", "workphone": "WorkPhone", "contactphone": "WorkPhone",
     "contactmobilephone": "Mobile", "mobilephone": "Mobile", "mobile": "Mobile",
     "contactemail": "Email", "email": "Email",
+    "contacttype": "Type", "type": "Type",
+    "newbranch": "NewBranch",
 }
 
 RESULT_COLUMNS = ["Row", "CompanyName", "CompanyID", "Company", "Phone", "Website", "Address", "Owner",
@@ -126,17 +128,19 @@ def column_check(headers: list[str], blocks: list[Block]) -> tuple[dict, list[st
         else:
             ignored.append(h)       # unknown, or a second column for a field already taken (leftmost wins)
     problems, notes = [], []
-    seen: dict[str, list[int]] = {}
+    # Same name in another city is a branch, which is fine; same name and same city (or no city) is a repeat.
+    seen: dict[tuple, list[int]] = {}
     for b in blocks:
-        seen.setdefault(b.company["CompanyName"].casefold(), []).append(b.row_no)
+        key = (b.company["CompanyName"].casefold(), b.company.get("City", "").casefold(), b.company.get("State", "").upper())
+        seen.setdefault(key, []).append(b.row_no)
     repeats = [(rows, next(b.company["CompanyName"] for b in blocks if b.row_no == rows[0]))
                for rows in seen.values() if len(rows) > 1]
     if repeats:
         listed = "; ".join(f"{name} (rows {', '.join(map(str, rows))})" for rows, name in repeats[:5])
         more = f" and {len(repeats) - 5} more" if len(repeats) > 5 else ""
-        problems.append(f"{len(repeats)} company name(s) appear on more than one row, and each row would create "
-                        f"its own company: {listed}{more}. Fill CompanyName only on a company's first row and "
-                        f"leave it blank on the contact rows under it.")
+        problems.append(f"{len(repeats)} company name(s) appear on more than one row in the same city, and each "
+                        f"row would create its own company: {listed}{more}. Fill CompanyName only on a company's "
+                        f"first row and leave it blank on the contact rows under it.")
     name_col = next((h for h, f in used.items() if f == "CompanyName"), None)
     if name_col and header_key(name_col) == "name":
         notes.append(f"The column '{name_col}' is read as the company name. If it holds people's names, this is "
@@ -171,6 +175,11 @@ def run(ctx, params: dict) -> dict:
                          if b.company.get("State") and lookups.state_id(b.company["State"]) is None})
     if bad_states:
         ctx.warn(f"Unknown state value(s) - address will fail: {bad_states}")
+    # An unknown contact type is fatal, as in the contact loader: wrong types are worse than a re-run.
+    bad_types = sorted({c["Type"] for b in blocks for _, c in b.contacts
+                        if c.get("Type") and not c["Type"].isdigit() and c["Type"].lower() not in CONTACT_TYPES})
+    if bad_types:
+        raise ValueError(f"Unknown contact type(s): {bad_types}. Use a name like 'Decision Maker' or an ID.")
 
     # Job-level defaults; a non-blank cell in the sheet takes precedence for that row.
     defaults = {
@@ -198,7 +207,13 @@ def run(ctx, params: dict) -> dict:
                             [("QuickSearch precheck", pc.REPORT_COLUMNS, [r.as_row() for r in results.values()])],
                             verdict_column="Verdict")
         ctx.artifact(report)
+        new_branch = {b.row_no for b in blocks if b.company.get("NewBranch", "").lower() in ("yes", "y", "true", "1")}
         for k, r in results.items():
+            # "New Branch = Yes": someone checked this office isn't in Erecruit, so a REVIEW (same name in
+            # another city) doesn't hold it. EXISTS (same city) still does.
+            if r.verdict == "REVIEW" and k in new_branch:
+                ctx.log(f"  Loading row {k} as a new branch despite REVIEW: {r.reason}")
+                continue
             if r.verdict == "EXISTS" or (r.verdict == "REVIEW" and not params.get("load_review")):
                 skip[k] = r
         ctx.log(f"Skipping {len(skip)} compan(ies) flagged by the precheck"
@@ -363,7 +378,10 @@ def _load_contact(client, company_id: int, c: dict, owner_id, owner_name: str, d
     name = f"{c.get('First', '')} {c.get('Last', '')}".strip()
     out = {"ContactName": name, "OwnerName": owner_name, "OwnerID": owner_id or ""}
     try:
-        cid = client.new_id(client.post("/Contact", contact_body(company_id, c, d)))
+        type_id = None
+        if c.get("Type"):
+            type_id = int(c["Type"]) if c["Type"].isdigit() else CONTACT_TYPES.get(c["Type"].lower())
+        cid = client.new_id(client.post("/Contact", contact_body(company_id, c, d, type_id)))
     except Exception as e:  # noqa: BLE001
         out.update(Contact="FAILED", Errors=f"Contact: {e}")
         return out
