@@ -30,7 +30,7 @@ from ..reference import (CONTACT_AUDIT_NOTE, COMM_EMAIL, COMM_MOBILE, COMM_WORK,
                          DEFAULT_CONTACT_STATUS_ID, DEFAULT_SOURCE_ID)
 from ..tables import header_key, read_table, write_csv, write_xlsx
 from . import precheck as pc
-from .common import (as_int, client_for, input_path, phone_value, require_live_confirmation,
+from .common import (as_int, check_columns, client_for, input_path, phone_value, require_live_confirmation,
                      run_parallel, split_list, text)
 from .company_loader import _set_owner, _verify, _write_preview, contact_body
 
@@ -78,6 +78,25 @@ def parse(table) -> tuple[list[dict], list[str]]:
     return contacts, problems
 
 
+def column_check(headers: list[str]) -> tuple[dict, list[str]]:
+    """(used, ignored) headers for common.check_columns, matched the same way :func:`parse` reads them."""
+    used, ignored = {}, []
+    for h in headers:
+        k = header_key(h)
+        m = WIDE.match(k)
+        if m:
+            used[h] = f"Contact {m.group(1)} {FIELD[m.group(2)]}"
+        elif k in ("companyid", "erecruitcompanyid") and "CompanyID" not in used.values():
+            used[h] = "CompanyID"
+        elif k in ("companyandcontactowner", "owner", "contactowner") and "Owner" not in used.values():
+            used[h] = "Owner"
+        elif k in ("tags", "tag") and "Tags" not in used.values():
+            used[h] = "Tags"
+        else:
+            ignored.append(h)
+    return used, ignored
+
+
 def run(ctx, params: dict) -> dict:
     """Job entry point: parse, validate lookups, precheck, load the remaining contacts, write results.
 
@@ -86,7 +105,9 @@ def run(ctx, params: dict) -> dict:
     """
     require_live_confirmation(params)
     path = input_path(params)
-    contacts, problems = parse(read_table(path, params.get("sheet") or None))
+    table = read_table(path, params.get("sheet") or None)
+    check_columns(ctx, params, *column_check(table.headers), [])
+    contacts, problems = parse(table)
     for p in problems:
         ctx.warn(p)
     ctx.log(f"{len(contacts)} contact(s) on {len({c['CompanyID'] for c in contacts})} compan(ies)")

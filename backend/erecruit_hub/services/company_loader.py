@@ -34,7 +34,7 @@ from ..reference import (ADDRESS_TYPE_ID, AUDIT_NOTE, CONTACT_AUDIT_NOTE, COMM_E
                          INVOICE_MODE_ID, OWNER_ADDITIONAL_TYPE_ID)
 from ..tables import header_key, read_table, write_csv, write_xlsx
 from . import precheck as pc
-from .common import (as_int, client_for, input_path, phone_value, require_live_confirmation,
+from .common import (as_int, check_columns, client_for, input_path, phone_value, require_live_confirmation,
                      run_parallel, text)
 
 # Normalized header (lower case, no spaces/punctuation, via tables.header_key) -> canonical field name.
@@ -111,6 +111,39 @@ def build_blocks(rows: list[tuple[int, dict]]) -> tuple[list[Block], list[dict]]
     return blocks, orphans
 
 
+def column_check(headers: list[str], blocks: list[Block]) -> tuple[dict, list[str], list[str], list[str]]:
+    """(used, ignored, problems, notes) for common.check_columns.
+
+    Problems: a company name on more than one company row (each such row would create its own company,
+    e.g. three "Ace Electric" rows -> three Ace Electrics). Note: a bare "Name" column is read as the
+    company name, which is wrong when it holds people's names.
+    """
+    used, ignored = {}, []
+    for h in headers:
+        canon = ALIASES.get(header_key(h))
+        if canon and canon not in used.values():
+            used[h] = canon
+        else:
+            ignored.append(h)       # unknown, or a second column for a field already taken (leftmost wins)
+    problems, notes = [], []
+    seen: dict[str, list[int]] = {}
+    for b in blocks:
+        seen.setdefault(b.company["CompanyName"].casefold(), []).append(b.row_no)
+    repeats = [(rows, next(b.company["CompanyName"] for b in blocks if b.row_no == rows[0]))
+               for rows in seen.values() if len(rows) > 1]
+    if repeats:
+        listed = "; ".join(f"{name} (rows {', '.join(map(str, rows))})" for rows, name in repeats[:5])
+        more = f" and {len(repeats) - 5} more" if len(repeats) > 5 else ""
+        problems.append(f"{len(repeats)} company name(s) appear on more than one row, and each row would create "
+                        f"its own company: {listed}{more}. Fill CompanyName only on a company's first row and "
+                        f"leave it blank on the contact rows under it.")
+    name_col = next((h for h, f in used.items() if f == "CompanyName"), None)
+    if name_col and header_key(name_col) == "name":
+        notes.append(f"The column '{name_col}' is read as the company name. If it holds people's names, this is "
+                     f"the wrong sheet for this tool: rename it 'CompanyName' only if it really holds companies.")
+    return used, ignored, problems, notes
+
+
 def run(ctx, params: dict) -> dict:
     """Job entry point: read the sheet, precheck, load the remaining companies, write the result files.
 
@@ -124,6 +157,7 @@ def run(ctx, params: dict) -> dict:
     blocks, orphans = build_blocks(rows)
     ctx.log(f"{path.name.removeprefix('input_')}: {len(rows)} rows -> {len(blocks)} companies, "
             f"{sum(len(b.contacts) for b in blocks)} contacts")
+    check_columns(ctx, params, *column_check(table.headers, blocks))
     if not blocks:
         raise ValueError("No CompanyName values found. Check the column headers.")
 
