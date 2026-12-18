@@ -90,6 +90,72 @@ export interface Inspection {
   note?: string                   // replaces the row/column summary for files that aren't plain tables (e.g. PDFs)
 }
 
+/** Sanitize step 1: the sheet's columns, a few sample values each, and the suggested meaning of each column. */
+export interface SanitizeAnalysis {
+  name: string
+  sheets: string[]
+  sheet: string
+  headers: string[]
+  header_row: number                 // spreadsheet row the headers were found on (title rows above are skipped)
+  row_count: number
+  samples: Record<string, { values: string[]; filled: number }>
+  mapping: Record<string, string>    // header -> field key, '' = ignore
+  fields: { key: string; label: string; group: string }[]
+  suggested_tool: string | null
+  supported_tools: string[]
+}
+
+/** One Erecruit company record (a branch) found by QuickSearch. */
+export interface SanitizeBranch { id: string; name: string; entity: string; city: string; state: string; status: string; owner: string }
+
+/** Every record found for one company on the sheet. `search` is the term used (the sheet's name or a "search again" one). */
+export interface SanitizeCompany { company: string; search: string; entity: string; error: string; hits: SanitizeBranch[] }
+
+/**
+ * One office (company + city + state) and where its contacts go. decision: a Company ID (existing branch),
+ * 'new' (create a branch) or '' (a person must choose). auto is what the server would pick on its own.
+ */
+export interface SanitizeOffice {
+  key: string; company: string; company_key: string; city: string; state: string; rows: number[]
+  auto: string; reason: string; decision: string; candidates: SanitizeBranch[]; other_entities: SanitizeBranch[]
+}
+
+/** One cleaned output file: rows in the tool's template layout, with problems per cell. */
+export interface SanitizeOutput {
+  tool: string
+  title: string
+  columns: string[]
+  rows: Record<string, string>[]
+  sources: number[][]                // source spreadsheet rows behind each output row
+  issues: Record<string, string>[]   // per output row: column -> problem
+  problem_count: number
+}
+
+export interface SanitizePreview {
+  records: number; notes: { rows: number[]; message: string }[]; outputs: SanitizeOutput[]; offices: SanitizeOffice[]
+}
+
+/** The Sanitize choices every step after the mapping re-sends with the file. */
+export interface SanitizeChoices {
+  sheet: string
+  mapping: Record<string, string>
+  defaultOwner: string
+  branches: Record<string, SanitizeCompany>  // company key -> records found (empty until the check runs)
+  decisions: Record<string, string>          // office key -> Company ID or 'new', where the person chose
+}
+
+function sanitizeForm(file: File, c: Partial<SanitizeChoices>, extra: Record<string, string> = {}) {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('sheet', c.sheet ?? '')
+  if (c.mapping) fd.append('mapping', JSON.stringify(c.mapping))
+  if (c.defaultOwner) fd.append('default_owner', c.defaultOwner)
+  if (c.branches) fd.append('branches', JSON.stringify(c.branches))
+  if (c.decisions) fd.append('decisions', JSON.stringify(c.decisions))
+  for (const [k, v] of Object.entries(extra)) fd.append(k, v)
+  return { method: 'POST', body: fd }
+}
+
 /** One Quick search result. */
 export interface SearchHit {
   entity: string; type: string; id: string; name: string; detail: string; status: string
@@ -157,4 +223,24 @@ export const api = {
   fileUrl: (id: string, name: string) => `/api/jobs/${id}/files/${encodeURIComponent(name)}`,
   jobLogUrl: '/api/jobs/log.xlsx',
   templateUrl: (tool: string) => `/api/tools/${encodeURIComponent(tool)}/template`,
+  // Sanitize page. Every call re-sends the file; the server keeps nothing between steps.
+  sanitizeAnalyze: (file: File, sheet = '') =>
+    request<SanitizeAnalysis>('/api/sanitize/analyze', sanitizeForm(file, { sheet })),
+  // searchNames: company key -> another name to search for it ("DPR" -> "DPR Construction").
+  sanitizeBranches: (file: File, c: SanitizeChoices, environment: Environment, entity: Entity, searchNames: Record<string, string>) =>
+    request<{ companies: Record<string, SanitizeCompany> }>('/api/sanitize/branches',
+      sanitizeForm(file, { sheet: c.sheet, mapping: c.mapping }, { environment, entity, search_names: JSON.stringify(searchNames) })),
+  sanitizePreview: (file: File, c: SanitizeChoices) =>
+    request<SanitizePreview>('/api/sanitize/preview', sanitizeForm(file, c)),
+  // The cleaned xlsx for one tool, as a File ready to download or to hand to that tool's page.
+  sanitizeBuild: async (file: File, c: SanitizeChoices, tool: string): Promise<File> => {
+    const r = await fetch('/api/sanitize/build', sanitizeForm(file, c, { tool }))
+    if (!r.ok) {
+      let msg = `${r.status} ${r.statusText}`
+      try { msg = (await r.json()).detail ?? msg } catch { /* not JSON */ }
+      throw new Error(msg)
+    }
+    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? `${tool}_clean.xlsx`
+    return new File([await r.blob()], name, { type: r.headers.get('content-type') ?? '' })
+  },
 }

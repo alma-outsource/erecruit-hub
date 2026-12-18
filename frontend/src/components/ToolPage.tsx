@@ -3,7 +3,7 @@
 // connection warnings, the Live confirmation, starting the job and the "recent runs" list.
 import { ArrowDownTrayIcon, BoltIcon, ClockIcon, EyeIcon, InformationCircleIcon, LinkSlashIcon, PlayIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, type Inspection, type Job, type Status } from '../api'
 import { useMode } from '../mode'
 import { missingConnections } from '../requirements'
@@ -28,7 +28,9 @@ export function ToolPage({ tool, intro, accept, params, children, validate, temp
 }) {
   const { environment, entity, dryRun, meta } = useMode()
   const info = meta?.tools.find(t => t.name === tool)
-  const [file, setFile] = useState<File | null>(null)
+  // A file handed over by the Sanitize page ("Open in ... (dry run)") arrives in the router state.
+  const handedOver = (useLocation().state as { file?: File; from?: string } | null)
+  const [file, setFile] = useState<File | null>(handedOver?.file ?? null)
   const [sheet, setSheet] = useState('')
   const [preview, setPreview] = useState<Inspection | null>(null)
   const [err, setErr] = useState('')
@@ -100,6 +102,8 @@ export function ToolPage({ tool, intro, accept, params, children, validate, temp
         <Card title={<Step n={1}>Input file</Step>}>
           {/* a new file resets the sheet choice: the old sheet name may not exist in it */}
           <FileDrop file={file} onFile={f => { setFile(f); setSheet('') }} accept={accept} />
+          {handedOver?.from === 'sanitize' && file === handedOver.file &&
+            <Alert tone="good">Cleaned by Sanitize. Run the dry run and check the counts before going live.</Alert>}
           {/* sheet picker only for workbooks with several sheets; until one is picked, show the server's choice */}
           {preview && preview.sheets.length > 1 && (
             <div className="mt-4"><Field label="Sheet">

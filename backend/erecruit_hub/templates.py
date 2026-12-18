@@ -77,6 +77,10 @@ TEMPLATES: dict[str, list[Col]] = {
         Col("Contact Work Phone", OPT, "Contact work phone.", "617-555-0123"),
         Col("Contact Mobile Phone", OPT, "Contact mobile phone.", "617-555-0199"),
         Col("Contact Email", OPT, "Contact email.", "jane.doe@acme-electric.com"),
+        Col("Contact Type", OPT, "Contact type name or ID. Overrides the type chosen on the page.", "Decision Maker"),
+        Col("New Branch", OPT, "Yes = you checked this is a new branch (another city) of a company already in "
+            "Erecruit, so a same-name record elsewhere in the state doesn't hold it. Same city still counts "
+            "as a duplicate.", ""),
     ],
     "load-contacts": [
         Col("CompanyID", REQ, "Erecruit Company ID of an existing company. One row per company.", "123456"),

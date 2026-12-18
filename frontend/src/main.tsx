@@ -8,6 +8,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { ModeProvider } from './mode'
 import { HomePage, JobPage, JobsPage, SearchPage, SettingsPage } from './pages/other'
+import { SanitizePage } from './pages/sanitize'
 import {
   DupeCheckPage, LoadCompaniesPage, LoadContactsPage, LoadPositionsPage, UpdateContactFieldsPage,
   UpdateOwnersPage, ValidateAddressesPage,
@@ -24,6 +25,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="search" element={<SearchPage />} />
             <Route path="dupe-check" element={<DupeCheckPage />} />
             <Route path="addresses" element={<ValidateAddressesPage />} />
+            <Route path="sanitize" element={<SanitizePage />} />
             <Route path="load/companies" element={<LoadCompaniesPage />} />
             <Route path="load/contacts" element={<LoadContactsPage />} />
             <Route path="load/positions" element={<LoadPositionsPage />} />

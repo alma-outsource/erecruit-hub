@@ -286,6 +286,107 @@ def _who(request: Request) -> tuple[str, str]:
         return "local", ""
 
 
+# ------------------------------------------------------------------ sanitize
+# The Sanitize page (services/sanitize.py). Each call re-sends the file, like /api/files/inspect: the
+# upload is read and deleted, so nothing is kept between steps. None of these write to Erecruit.
+def _json_form(value: str, what: str):
+    try:
+        return json.loads(value or "{}")
+    except json.JSONDecodeError as e:
+        raise HTTPException(400, f"{what} is not valid JSON: {e}") from e
+
+
+async def _with_upload(file: UploadFile, fn):
+    """Save the upload, run fn(path) in a worker thread, and always delete the upload."""
+    path = await _save_upload(file)
+    try:
+        return await asyncio.to_thread(fn, path)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        path.unlink(missing_ok=True)
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
+
+
+def _sanitized(path: Path, sheet: str, mapping: str, default_owner: str, branches: str, decisions: str):
+    from .services import sanitize
+    recs = sanitize.clean_rows(path, sheet or None, _json_form(mapping, "mapping"), default_owner.strip())
+    return recs, *sanitize.build(recs, _json_form(branches, "branches"), _json_form(decisions, "decisions"))
+
+
+@app.post("/api/sanitize/analyze")
+async def sanitize_analyze(file: UploadFile = File(...), sheet: str = Form("")):
+    """Headers, sample values and the suggested column mapping for the Sanitize page."""
+    from .services import sanitize
+
+    def run(path: Path):
+        if path.suffix.lower() == ".pdf":
+            raise ValueError("Sanitize works on xlsx and csv files. Run PDFs through the Duplicate check.")
+        out = sanitize.analyze(path, sheet or None)
+        return {**out, "name": file.filename, "sheets": list_sheets(path), "suggested_tool": suggest_tool(out["headers"]),
+                "supported_tools": sanitize.SUPPORTED_TOOLS}
+    return await _with_upload(file, run)
+
+
+@app.post("/api/sanitize/branches")
+async def sanitize_branches(file: UploadFile = File(...), sheet: str = Form(""), mapping: str = Form("{}"),
+                            environment: str = Form("production"), entity: str = Form("outsource"),
+                            search_names: str = Form("{}")):
+    """Every Erecruit company record matching each company on the sheet (QuickSearch, read-only)."""
+    from .services import sanitize
+    if environment not in ENVIRONMENTS or entity not in ENTITIES:
+        raise HTTPException(400, "Unknown environment or entity")
+
+    def run(path: Path):
+        recs = sanitize.clean_rows(path, sheet or None, _json_form(mapping, "mapping"))
+        try:
+            return {"companies": sanitize.branches(recs, environment, entity, _json_form(search_names, "search_names"))}
+        except QuickSearchError as e:
+            raise HTTPException(502, str(e)) from e
+    return await _with_upload(file, run)
+
+
+@app.post("/api/sanitize/preview")
+async def sanitize_preview(file: UploadFile = File(...), sheet: str = Form(""), mapping: str = Form("{}"),
+                           default_owner: str = Form(""), branches: str = Form("{}"), decisions: str = Form("{}")):
+    """The cleaned outputs (template columns and rows, with per-cell problems), the notes, and each office's
+    branch match and decision."""
+    def run(path: Path):
+        recs, outputs, notes, offices = _sanitized(path, sheet, mapping, default_owner, branches, decisions)
+        return {"records": len(recs), "notes": notes, "offices": offices, "outputs": [
+            {"tool": o.tool, "title": TOOLS[o.tool].title, "columns": o.columns, "rows": o.rows,
+             "sources": o.sources, "issues": o.cell_issues,
+             "problem_count": sum(len(i) for i in o.cell_issues)} for o in outputs.values()]}
+    return await _with_upload(file, run)
+
+
+@app.post("/api/sanitize/build")
+async def sanitize_build(file: UploadFile = File(...), tool: str = Form(...), sheet: str = Form(""),
+                         mapping: str = Form("{}"), default_owner: str = Form(""), branches: str = Form("{}"),
+                         decisions: str = Form("{}")):
+    """One cleaned output as an xlsx: the "Template" sheet for the tool, then a "Problems" sheet."""
+    from .services import sanitize
+    stem = Path(file.filename or "sheet").stem
+
+    def run(path: Path):
+        _, outputs, notes, _ = _sanitized(path, sheet, mapping, default_owner, branches, decisions)
+        if tool not in outputs:
+            raise ValueError(f"Nothing in this sheet goes to {tool}.")
+        buf = path.with_name("out.xlsx")
+        try:
+            sanitize.write_output(outputs[tool], notes, buf)
+            return buf.read_bytes()
+        finally:
+            buf.unlink(missing_ok=True)
+    data = await _with_upload(file, run)
+    name = re.sub(r"[^\w.-]+", "_", f"{stem}_{tool}_clean.xlsx")
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.post("/api/tools/{tool}/jobs")
 async def create_job(request: Request, tool: str, params: str = Form("{}"),
                      file: UploadFile | None = File(None)):
